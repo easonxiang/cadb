@@ -10,7 +10,7 @@ import PackageDescription
 // there is a single copy of the C sources. The Swift wrapper lives in
 // bindings/swift/Sources/Cadb.
 let package = Package(
-    name: "cadb",
+    name: "Cadb",
     platforms: [
         .macOS(.v13),
         .iOS(.v16),

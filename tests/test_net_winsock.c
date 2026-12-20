@@ -80,15 +80,29 @@ int main(void)
     assert(received == 0u);
 
     assert(send(peer, "hello", 5, 0) == 5);
+    /* TCP is a byte stream: receive_some may return a partial payload. */
     received = 0u;
-    assert(cadb_net_receive_some(net, handle, buffer, sizeof(buffer), 1000u,
-                                 NULL, &received) == CADB_OK);
+    while (received < 5u) {
+        size_t chunk = 0u;
+        assert(cadb_net_receive_some(net, handle, buffer + received,
+                                     sizeof(buffer) - received, 1000u, NULL,
+                                     &chunk) == CADB_OK);
+        assert(chunk > 0u);
+        received += chunk;
+    }
     assert(received == 5u);
     assert(memcmp(buffer, "hello", 5u) == 0);
 
     assert(cadb_net_send_all(net, handle, (const uint8_t *)"world", 5u,
                              1000u, NULL) == CADB_OK);
-    assert(recv(peer, received_text, 5, 0) == 5);
+    {
+        size_t got = 0u;
+        while (got < 5u) {
+            int chunk = recv(peer, received_text + got, (int)(5u - got), 0);
+            assert(chunk > 0);
+            got += (size_t)chunk;
+        }
+    }
     assert(memcmp(received_text, "world", 5u) == 0);
 
     /* Orderly peer shutdown is EOF: CADB_OK with zero bytes. */

@@ -83,11 +83,12 @@ static cadb_err_t wait_ready(SOCKET socket_handle, short events,
             if ((pfd.revents & POLLNVAL) != 0) {
                 return CADB_ERR_IO;
             }
-            if ((pfd.revents & events) != 0) {
+            if ((pfd.revents & (events | POLLERR | POLLHUP)) != 0) {
+                /* Let the following send/recv (or SO_ERROR check for a
+                 * connecting socket) surface the real outcome: on Windows
+                 * a graceful peer shutdown may report only POLLHUP, and a
+                 * refused connect may report POLLERR without POLLOUT. */
                 return CADB_OK;
-            }
-            if ((pfd.revents & (POLLERR | POLLHUP)) != 0) {
-                return CADB_ERR_IO;
             }
         } else if (rc == SOCKET_ERROR && WSAGetLastError() != WSAEINTR) {
             return CADB_ERR_IO;
@@ -157,10 +158,11 @@ static cadb_err_t connect_winsock(void *context,
             return CADB_ERR_TIMEOUT;
         }
         if (gai_error != 0) {
-            return gai_error == WSAHOST_NOT_FOUND ||
-                           gai_error == WSANO_DATA
-                       ? CADB_ERR_INVALID_ARGUMENT
-                       : CADB_ERR_IO;
+            /* AI_NUMERICHOST/AI_NUMERICSERV: any failure here means the
+             * endpoint was not a numeric host/port. Windows reports this
+             * with several codes (WSAHOST_NOT_FOUND, WSANO_DATA,
+             * WSATRY_AGAIN, ...), unlike POSIX EAI_NONAME. */
+            return CADB_ERR_INVALID_ARGUMENT;
         }
     }
 

@@ -11,5 +11,6 @@
 #include "cadb/task.h"
 #include "cadb/discovery.h"
 #include "cadb/apps.h"
+#include "cadb/forward.h"
 
 #endif /* CADB_CADB_H */

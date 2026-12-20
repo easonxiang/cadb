@@ -5,6 +5,7 @@
 #include "cadb/types.h"
 #include "cadb/net.h"
 #include "cadb/sync.h"
+#include "cadb/forward.h"
 
 static inline uint32_t cadb_load_le32(const uint8_t *bytes)
 {
@@ -44,3 +45,17 @@ const cadb_net_ops_t *cadb_net_posix_ops(void);
 #endif
 
 #endif /* CADB_INTERNAL_H */
+
+/* Packet-level stream helpers for the TCP forward bridge. Poll preserves a
+ * partially received packet across CADB_ERR_TIMEOUT returns; the caller
+ * must pass the same buffer (capacity >= max payload) on every poll. */
+cadb_err_t cadb_stream_poll_packet(cadb_stream_t *stream, uint32_t timeout_ms,
+                                   const cadb_cancel_t *cancel,
+                                   uint32_t *out_command, uint8_t *buffer,
+                                   size_t capacity, size_t *out_length);
+cadb_err_t cadb_stream_write_packet(cadb_stream_t *stream,
+                                    const uint8_t *data, size_t length,
+                                    const cadb_cancel_t *cancel);
+cadb_err_t cadb_stream_send_okay(cadb_stream_t *stream,
+                                 const cadb_cancel_t *cancel);
+uint32_t cadb_stream_max_payload(const cadb_stream_t *stream);

@@ -81,6 +81,7 @@
           <p class="eyebrow">00 / Overview</p>
           <h2 id="overview-title">What you'll build</h2>
           <p>You'll compile the cadb library and its example program, connect directly to an Android Debug Bridge daemon (<code>adbd</code>) over TCP, then run a shell command. The complete example owns the TCP socket and releases every resource on exit.</p>
+          <div class="guide-callout"><span class="callout-mark" aria-hidden="true">i</span><p><strong>Just need a tool, not a library?</strong> The build also produces the single-binary <code>cadb</code> CLI (<code>./build/cli/cadb --help</code>): connect, shell, push/pull, install, and port forwarding with no host adb server. See <a href="samples.html#cli">Samples</a> and <a href="https://github.com/weenas/cadb/blob/main/docs/cli.md">docs/cli.md</a>.</p></div>
           <div class="guide-callout"><span class="callout-mark" aria-hidden="true">i</span><p><strong>Start with an unauthenticated development endpoint.</strong> The zero-dependency sample deliberately does not implement RSA AUTH, TLS, wireless pairing, or device discovery. Later sections explain how the host app supplies those platform features.</p></div>
         </section>
 

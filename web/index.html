@@ -78,10 +78,11 @@
         <div class="hero-copy">
           <p class="eyebrow"><span class="status-dot" aria-hidden="true"></span> A small native core for a direct connection</p>
           <h1 id="hero-title">cadb<span class="accent">.</span></h1>
-          <p class="hero-lede">Lightweight C11 client library for talking directly to <code>adbd</code> over TCP.</p>
+          <p class="hero-lede">Lightweight C11 client library — plus a single-binary CLI — for talking directly to <code>adbd</code> over TCP.</p>
           <ul class="badge-list" aria-label="Project highlights">
             <li>Pure C11</li>
             <li>Zero adb server</li>
+            <li>CLI included</li>
             <li>CMake</li>
             <li>MIT License</li>
           </ul>
@@ -185,6 +186,7 @@
               <li>SYNC push/pull/stat/list/remove, APK and split-APK install, app management, and single-connection TCP port forwarding</li>
               <li>Optional <code>cadb-pairing</code> wireless-debugging protocol layer (host supplies TLS/SPAKE2/mDNS backends)</li>
               <li>Official Swift (SPM) and Kotlin/Android bindings, plus explicit error codes, timeout, and cancellation APIs</li>
+              <li>A single-binary <code>cadb</code> command line tool on libcadb: connect, shell, exec, push/pull/stat/list, APK and split-APK install, and TCP port forwarding (<a href="https://github.com/weenas/cadb/blob/main/docs/cli.md">docs/cli.md</a>)</li>
             </ul>
           </article>
           <article class="scope-panel scope-out">
@@ -210,7 +212,7 @@
       </div>
       <div class="ecosystem-grid">
         <article class="ecosystem-item"><span class="eco-index">01</span><div><h3>Mobile &amp; TV companions</h3><p>Use the official Swift Package Manager or Kotlin/Android binding, or link the C core from another native host.</p></div><span class="eco-tag">iOS / Android</span></article>
-        <article class="ecosystem-item"><span class="eco-index">02</span><div><h3>Device management tools</h3><p>Build focused installers, shell controls, and fleet utilities on macOS, Linux, or Windows (built-in Winsock transport).</p></div><span class="eco-tag">Desktop</span></article>
+        <article class="ecosystem-item"><span class="eco-index">02</span><div><h3>Device management tools</h3><p>Use the bundled <code>cadb</code> CLI for shell, file transfer, install, and forwarding, or build focused installers and fleet utilities on macOS, Linux, or Windows (built-in Winsock transport).</p></div><span class="eco-tag">Desktop / CLI</span></article>
         <article class="ecosystem-item"><span class="eco-index">03</span><div><h3>Language bridges</h3><p>Consume via CMake, pkg-config, SPM, or Maven, and start from the examples for Rust, Python, Flutter, and more.</p></div><span class="eco-tag">C ABI / FFI</span></article>
       </div>
       <div class="ecosystem-cta"><div><p class="eyebrow">Ready to connect?</p><h3>Start with the public C API.</h3></div><a class="button button-primary" href="api.html#overview">Read the API reference <span aria-hidden="true">→</span></a></div>

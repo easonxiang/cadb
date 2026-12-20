@@ -24,8 +24,9 @@ matching `.sha256` file, to the GitHub Release for that tag:
 
 Each archive contains one top-level directory with the install tree:
 `include/cadb/*.h`, the library under `lib/` (the DLL under `bin/` on
-Windows), the CMake package under `lib/cmake/cadb/`, pkg-config files
-under `lib/pkgconfig/`, plus `LICENSE` and `README.md`. Verify a
+Windows), the `cadb` command line tool under `bin/`, the CMake package
+under `lib/cmake/cadb/`, pkg-config files under `lib/pkgconfig/`, plus
+`LICENSE` and `README.md`. See [cli.md](cli.md) for CLI usage. Verify a
 download before use:
 
 ```sh

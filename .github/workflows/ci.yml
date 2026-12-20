@@ -65,6 +65,7 @@ jobs:
             -DBUILD_SHARED_LIBS="${{ matrix.shared }}" \
             -DCADB_BUILD_TESTS=ON \
             -DCADB_BUILD_EXAMPLES=ON \
+          -DCADB_BUILD_PAIRING=ON \
             -DCADB_STRICT_WARNINGS=ON \
             -DCMAKE_C_FLAGS="-Werror" \
             "${extra_args[@]}"
@@ -88,6 +89,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DCADB_BUILD_TESTS=OFF \
             -DCADB_BUILD_EXAMPLES=OFF \
+            -DCADB_BUILD_PAIRING=ON \
             -DCADB_ENABLE_INSTALL=ON
           cmake --build build --parallel
           cmake --install build --prefix "$RUNNER_TEMP/cadb_install"

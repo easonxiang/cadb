@@ -741,9 +741,6 @@ static int run_cli(const char *arguments)
         fprintf(stderr, "[cli] %s\n%s\n", command, g_output);
     }
     status = cli_pclose(pipe);
-    fprintf(stderr, "::notice title=cli-diag::%s => %d out=%.200s\n",
-            arguments, status, g_output);
-    fflush(stderr);
 #if defined(_WIN32)
     return status;
 #else
@@ -827,7 +824,7 @@ int main(void)
 
     /* exec: raw service */
     (void)snprintf(args, sizeof(args),
-                   "-s 127.0.0.1:%u exec \"shell:echo raw-service\"",
+                   "-s 127.0.0.1:%u exec shell:echo raw-service",
                    (unsigned int)server.port);
     code = run_cli(args);
     assert(code == 0);
@@ -842,7 +839,7 @@ int main(void)
         assert(fclose(fp) == 0);
     }
     (void)snprintf(args, sizeof(args),
-                   "-s 127.0.0.1:%u push \"%s\" /data/local/tmp/cli.txt",
+                   "-s 127.0.0.1:%u push %s /data/local/tmp/cli.txt",
                    (unsigned int)server.port, local_path);
     code = run_cli(args);
     assert(code == 0);
@@ -872,7 +869,7 @@ int main(void)
     expect_contains("cli.txt");
     cadb_test_make_temp_path(pulled_path, sizeof(pulled_path), "cadb-cli-pull");
     (void)snprintf(args, sizeof(args),
-                   "-s 127.0.0.1:%u pull /data/local/tmp/seed.txt \"%s\"",
+                   "-s 127.0.0.1:%u pull /data/local/tmp/seed.txt %s",
                    (unsigned int)server.port, pulled_path);
     code = run_cli(args);
     assert(code == 0);
@@ -898,14 +895,14 @@ int main(void)
         assert(fwrite("split-apk", 1u, 9u, fp) == 9u);
         assert(fclose(fp) == 0);
     }
-    (void)snprintf(args, sizeof(args), "-s 127.0.0.1:%u install \"%s\"",
+    (void)snprintf(args, sizeof(args), "-s 127.0.0.1:%u install %s",
                    (unsigned int)server.port, apk_path);
     code = run_cli(args);
     assert(code == 0);
     expect_contains("Success");
     assert(strstr(server.last_install, "pm install -r") != NULL);
     (void)snprintf(args, sizeof(args),
-                   "-s 127.0.0.1:%u install \"%s\" \"%s\"",
+                   "-s 127.0.0.1:%u install %s %s",
                    (unsigned int)server.port, apk_path, split_path);
     code = run_cli(args);
     assert(code == 0);

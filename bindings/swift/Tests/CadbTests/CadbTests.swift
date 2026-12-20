@@ -4,7 +4,7 @@ import XCTest
 
 final class CadbTests: XCTestCase {
     func testVersionIsAligned() {
-        XCTAssertEqual(CadbClient.version, "0.3.0")
+        XCTAssertEqual(CadbClient.version, "1.0.0")
     }
 
     func testErrorNames() {

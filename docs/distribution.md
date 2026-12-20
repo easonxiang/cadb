@@ -1,11 +1,11 @@
 # Distribution {#distribution}
 
-libcadb ships as source and through package-manager drafts kept in
-`packaging/`. From the next tagged release onward, prebuilt archives
-are also attached to GitHub Releases by the release workflow;
-v0.3.0 predates that workflow and has no prebuilt archives.
-Until 1.0, pin an immutable release tag or full commit SHA (see
-[api-stability.md](api-stability.md)).
+libcadb ships as source and through package managers (Maven Central,
+Homebrew tap, Debian packages, vcpkg draft in `packaging/`). From
+v1.0.0 onward prebuilt archives and `.deb` packages are attached to
+GitHub Releases by the release workflow, and the public API is frozen
+for the 1.x series. Pin an immutable release tag or full commit SHA
+(see [api-stability.md](api-stability.md)).
 
 ## Prebuilt archives
 
@@ -52,18 +52,43 @@ before a tag publishes anything. The workflow does not run on pull
 requests. The workflow refuses to publish when the tag
 does not match the CMake project version.
 
-## Homebrew (draft)
+## Homebrew
 
-`packaging/homebrew/cadb.rb` is a draft formula, not yet submitted to
-homebrew-core or published in a tap. Try it from a checkout:
+Published through the `weenas/homebrew-tap` tap (formula source:
+`packaging/homebrew/cadb.rb`):
 
 ```sh
-brew install --build-from-source ./packaging/homebrew/cadb.rb
+brew install weenas/tap/cadb
 brew test cadb
 ```
 
-Before publishing, bump `url`/`sha256` to the release being packaged
-and run `brew audit --strict cadb`.
+After tagging a release, update the formula `url`/`sha256` to the tag
+tarball in this repository and in the tap, and run
+`brew audit --strict weenas/tap/cadb`. See
+`packaging/homebrew/README.md`.
+
+## Debian / Ubuntu (.deb, apt)
+
+Each release attaches `cadb_<version>_amd64.deb` and
+`cadb_<version>_arm64.deb` (library, headers, CMake/pkg-config files,
+pairing module, and the `cadb` CLI under `/usr`), built by
+`packaging/debian/build-deb.sh` from the shared Linux install tree:
+
+```sh
+sudo apt install ./cadb_1.0.0_amd64.deb
+cadb version
+```
+
+There is no hosted apt repository yet; install the `.deb` from the
+GitHub Release (verify it against the release `SHA256SUMS`).
+
+## Maven Central (Kotlin/Android)
+
+`com.weenas:cadb-android` is published to Maven Central by the release
+workflow on every `vX.Y.Z` tag, signed with the project GPG key
+(secrets `MAVEN_CENTRAL_USERNAME`/`MAVEN_CENTRAL_PASSWORD`,
+`GPG_PRIVATE_KEY`/`GPG_PASSPHRASE`), via the Central Portal staging
+API. Central may take a while to sync after the workflow finishes.
 
 ## vcpkg (draft overlay port)
 
@@ -81,9 +106,13 @@ Before submitting upstream, replace the `SHA512` placeholder in
 ## Release checklist
 
 1. Bump the version in `CMakeLists.txt` (and the binding manifests and
-   packaging drafts that name it).
+   packaging that name it).
 2. Merge to `main` with CI green, then tag `vX.Y.Z` and push the tag.
-3. The Release workflow creates the GitHub Release when missing and
-   attaches the ten archives plus their `.sha256` files.
-4. Update the Homebrew formula `url`/`sha256` and the vcpkg port
-   version/`SHA512` for the new release.
+   The workflow refuses to publish when the tag does not match the
+   CMake project version.
+3. The Release workflow creates the GitHub Release and attaches the
+   ten archives, the two `.deb` packages, per-file `.sha256` files and
+   `SHA256SUMS`; the Maven job publishes `com.weenas:cadb-android`.
+4. Update the Homebrew formula `url`/`sha256` (here and in the
+   `weenas/homebrew-tap` tap) and the vcpkg port version/`SHA512` for
+   the new release.

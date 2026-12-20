@@ -1,6 +1,7 @@
 # Real-device test suite: needs a physical Android TV/device running
 # adbd over TCP, so it is never registered with CTest and never runs
-# in CI. Build explicitly with -DCADB_BUILD_DEVICE_TESTS=ON and run
+# in CI (CI builds it with -DCADB_BUILD_DEVICE_TESTS=ON only to catch
+# platform compile breaks). Build explicitly and run
 # before a release; see docs/device-testing.md.
 add_executable(cadb_device_test device_test.c)
 set_target_properties(cadb_device_test PROPERTIES
@@ -8,6 +9,9 @@ set_target_properties(cadb_device_test PROPERTIES
     C_EXTENSIONS OFF
 )
 target_link_libraries(cadb_device_test PRIVATE cadb::cadb)
+# pthread on POSIX (Apple clang has no C11 <threads.h>); no-op on Windows.
+find_package(Threads REQUIRED)
+target_link_libraries(cadb_device_test PRIVATE Threads::Threads)
 target_compile_features(cadb_device_test PRIVATE c_std_11)
 if(CADB_STRICT_WARNINGS)
     if(MSVC)

@@ -4,7 +4,8 @@ CI tests libcadb against mocks and a fake `adbd` over loopback
 sockets. That cannot catch device quirks: real `adbd` builds, AUTH
 prompts, shell tool availability (`tar`, `dd`, `cat`), SYNC behavior
 on TV firmware, or timing under a real network. The device suite
-fills that gap. It is **not** part of CTest and never runs in CI —
+fills that gap. It is **not** part of CTest and never runs in CI
+(CI only compiles it, so platform build breaks are caught) —
 it needs physical hardware.
 
 ## Build and run

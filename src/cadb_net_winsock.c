@@ -54,9 +54,10 @@ static bool handle_to_socket(cadb_socket_t handle, SOCKET *out_socket)
     return *out_socket != INVALID_SOCKET;
 }
 
-static cadb_err_t wait_ready(SOCKET socket_handle, short events,
-                             uint64_t deadline_ms,
-                             const cadb_cancel_t *cancel)
+static cadb_err_t wait_ready_ex(SOCKET socket_handle, short events,
+                                uint64_t deadline_ms,
+                                const cadb_cancel_t *cancel,
+                                short *out_revents)
 {
     WSAPOLLFD pfd;
 
@@ -80,6 +81,9 @@ static cadb_err_t wait_ready(SOCKET socket_handle, short events,
         pfd.revents = 0;
         rc = WSAPoll(&pfd, 1, wait_ms);
         if (rc > 0) {
+            if (out_revents != NULL) {
+                *out_revents = pfd.revents;
+            }
             if ((pfd.revents & POLLNVAL) != 0) {
                 return CADB_ERR_IO;
             }
@@ -94,6 +98,13 @@ static cadb_err_t wait_ready(SOCKET socket_handle, short events,
             return CADB_ERR_IO;
         }
     }
+}
+
+static cadb_err_t wait_ready(SOCKET socket_handle, short events,
+                             uint64_t deadline_ms,
+                             const cadb_cancel_t *cancel)
+{
+    return wait_ready_ex(socket_handle, events, deadline_ms, cancel, NULL);
 }
 
 static cadb_err_t set_nonblocking(SOCKET socket_handle, bool enabled)
@@ -193,9 +204,19 @@ static cadb_err_t connect_winsock(void *context,
                 struct sockaddr_storage peer_addr;
                 int peer_len = (int)sizeof(peer_addr);
 
-                result = wait_ready(socket_handle, POLLOUT, deadline_ms,
-                                    cancel);
+                short revents = 0;
+                result = wait_ready_ex(socket_handle, POLLOUT, deadline_ms,
+                                       cancel, &revents);
                 if (result != CADB_OK) {
+                    break;
+                }
+                if ((revents & (POLLERR | POLLHUP)) != 0) {
+                    /* A refused/failed connect may report only
+                     * POLLERR/POLLHUP with SO_ERROR still 0, and the
+                     * error indication is consumed by this poll, so
+                     * waiting again would run into the deadline and
+                     * misreport the failure as a timeout. */
+                    result = CADB_ERR_IO;
                     break;
                 }
                 if (getsockopt(socket_handle, SOL_SOCKET, SO_ERROR,

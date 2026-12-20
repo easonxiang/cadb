@@ -43,6 +43,9 @@ bool cadb_sync_uses_adb(const cadb_sync_t *sync, const cadb_t *adb);
 #if defined(CADB_WITH_POSIX_NET)
 const cadb_net_ops_t *cadb_net_posix_ops(void);
 #endif
+#if defined(CADB_WITH_WINSOCK_NET)
+const cadb_net_ops_t *cadb_net_winsock_ops(void);
+#endif
 
 #endif /* CADB_INTERNAL_H */
 

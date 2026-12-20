@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: MIT */
 #undef NDEBUG
-#define _POSIX_C_SOURCE 200809L
 #include "cadb/sync.h"
 #include "cadb/task.h"
 
@@ -8,7 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
+#include "test_temp_file.h"
 
 typedef struct mock_peer {
     uint8_t incoming[131072];
@@ -303,22 +302,22 @@ static void check_file_size(size_t size, size_t expected_chunks)
     cadb_task_runner_t *runner = NULL;
     cadb_install_apk_request_t install_request = {0};
     cadb_task_info_t task = {0};
-    char path[] = "/tmp/cadb-sync-boundary-XXXXXX";
+    char path[64];
     char install_output[16];
     size_t install_output_length = 0u;
     bool install_output_truncated = false;
-    int file = mkstemp(path);
+    FILE *file = cadb_test_create_temp_file(path, sizeof(path),
+                                            "cadb-sync-boundary");
     uint8_t data[65537];
     size_t written = 0;
 
-    assert(file >= 0);
     memset(data, 'X', sizeof(data));
     while (written < size) {
-        ssize_t count = write(file, data + written, size - written);
-        assert(count > 0);
-        written += (size_t)count;
+        size_t count = fwrite(data + written, 1u, size - written, file);
+        assert(count > 0u);
+        written += count;
     }
-    assert(close(file) == 0);
+    assert(fclose(file) == 0);
 
     assert(cadb_net_create(&net_config, &net) == CADB_OK);
     assert(cadb_net_connect(net, &endpoint, 100u, NULL,
@@ -456,7 +455,7 @@ static void check_file_size(size_t size, size_t expected_chunks)
     cadb_destroy(adb);
     cadb_net_close(net, adb_config.socket_handle);
     cadb_net_destroy(net);
-    assert(unlink(path) == 0);
+    assert(remove(path) == 0);
 }
 
 int main(void)

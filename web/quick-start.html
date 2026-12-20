@@ -262,7 +262,7 @@ cadb_config_t config = {
           <div class="troubleshoot-list">
             <details open>
               <summary>Connection refused or timed out</summary>
-              <p>Check the device IP, port, routing, and firewall. The built-in POSIX backend accepts numeric addresses; it does not resolve hostnames. Confirm that <code>adbd</code> is listening on the selected TCP port.</p>
+              <p>Check the device IP, port, routing, and firewall. The built-in POSIX/Winsock backends accept numeric addresses; they do not resolve hostnames. Confirm that <code>adbd</code> is listening on the selected TCP port.</p>
             </details>
             <details>
               <summary>Authentication failed</summary>

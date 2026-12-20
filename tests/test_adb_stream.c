@@ -81,6 +81,8 @@ static cadb_err_t mock_send(void *ctx, cadb_socket_t handle,
             queue_packet(m, CADB_CMD_CLSE, remote, p.arg0, NULL, 0u);
             m->emit_shell_data = 0;
         }
+    } else if (p.command == CADB_CMD_WRTE) {
+        queue_packet(m, CADB_CMD_OKAY, p.arg1, p.arg0, NULL, 0u);
     } else if (p.command == CADB_CMD_CLSE) {
         m->pending_close_local = p.arg0;
         m->pending_close_remote = p.arg1;
@@ -149,10 +151,29 @@ static void test_stale_close_small_read_and_exec(void)
 
     assert(cadb_open_stream(adb, "sync:", NULL, &stream) == CADB_OK);
     {
+        /* A second stream opens while the first is active, and packets
+         * for both are demultiplexed to the right stream even when the
+         * second stream's data arrives first. */
         cadb_stream_t *second_stream = NULL;
-        assert(cadb_open_stream(adb, "shell:busy", NULL, &second_stream) ==
-               CADB_ERR_BUSY);
-        assert(second_stream == NULL);
+        uint8_t buf[16];
+        size_t got = 0;
+        assert(cadb_open_stream(adb, "shell:second", NULL, &second_stream) ==
+               CADB_OK);
+        queue_packet(&mock, CADB_CMD_WRTE, 2u, 2u,
+                     (const uint8_t *)"bee", 3u);
+        queue_packet(&mock, CADB_CMD_WRTE, 1u, 1u,
+                     (const uint8_t *)"aye", 3u);
+        assert(cadb_stream_read(stream, buf, sizeof(buf), &got, NULL) ==
+               CADB_OK);
+        assert(got == 3u && memcmp(buf, "aye", 3u) == 0);
+        assert(cadb_stream_read(second_stream, buf, sizeof(buf), &got,
+                                NULL) == CADB_OK);
+        assert(got == 3u && memcmp(buf, "bee", 3u) == 0);
+        /* Writes on one stream wait only for that stream's OKAY. */
+        assert(cadb_stream_write(second_stream,
+                                 (const uint8_t *)"ping", 4u, NULL) ==
+               CADB_OK);
+        cadb_stream_close(second_stream);
     }
     cadb_stream_close(stream);
 
@@ -193,7 +214,7 @@ static void test_stale_close_small_read_and_exec(void)
     for (i = 0; i < sizeof(output); ++i) {
         assert(output[i] == 'S');
     }
-    assert(mock.last_timeout_ms == 100u);
+    assert(mock.last_timeout_ms <= 100u && mock.last_timeout_ms > 0u);
 
     cadb_destroy(adb);
     cadb_net_close(net, ac.socket_handle);

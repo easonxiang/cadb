@@ -16,7 +16,7 @@ The native library itself needs no virtual machine, garbage collector, interpret
 flowchart LR
     App["Your app<br/>C · Swift · Kotlin/JNI · Flutter · React Native · Rust · Python · C++"]
     Core["cadb<br/>native C11 library"]
-    Transport["POSIX TCP<br/>or custom transport / TLS"]
+    Transport["POSIX / Winsock TCP<br/>or custom transport / TLS"]
     Device["Android / TV<br/>adbd"]
     App -->|"C ABI / FFI / bridge"| Core
     Core --> Transport --> Device
@@ -37,12 +37,12 @@ Use cadb from **C/C++, Swift/Objective-C, Android JNI, Flutter/Dart FFI, React N
 
 ## Core capabilities
 
-- **Direct ADB/TCP client**: 24-byte packet framing, CNXN negotiation, callback-based AUTH (at most `CADB_MAX_AUTH_ROUNDS` token challenges), optional STLS upgrade, and serialized streams.
+- **Direct ADB/TCP client**: 24-byte packet framing, CNXN negotiation, callback-based AUTH (at most `CADB_MAX_AUTH_ROUNDS` token challenges), optional STLS upgrade, and up to 64 concurrent streams demultiplexed per session.
 - **Application-ready shell**: Shell v2 captures stdout/stderr separately and returns the device command's exit status.
 - **File and APK workflows**: SYNC pushes and pulls files in chunks up to 65536 bytes, reports progress, supports cancellation, stats and lists remote paths, and best-effort cleans up failed transfers (remote partial on push, local partial on pull); APK tasks report task-ID-scoped transfer progress (aggregated across splits for install-multiple), install/cleanup stage updates, and cleanup errors.
-- **TCP port forwarding**: `cadb_open_tcp_stream()` opens the device `tcp:<port>` service; `cadb_tcp_forward()` bridges one host-accepted local connection to a device port (the `tcpForward(hostPort, targetPort)` equivalent for a single client), honoring ADB flow control, local half-close, cancellation, and byte-count reporting. Listening/accepting stays with the host, and concurrent clients need separate sessions because a session carries one stream at a time; sequential clients may reuse a session after a clean return.
+- **TCP port forwarding**: `cadb_open_tcp_stream()` opens the device `tcp:<port>` service; `cadb_tcp_forward()` bridges one host-accepted local connection to a device port (the `tcpForward(hostPort, targetPort)` equivalent for a single client), honoring ADB flow control, local half-close, cancellation, and byte-count reporting. Listening/accepting stays with the host; concurrent clients may forward over separate streams of the same session from separate threads.
 - **Portable C API**: Opaque handles and a C ABI designed for C++, Swift/Objective-C, JNI, and FFI callers.
-- **Pluggable networking**: Built-in POSIX TCP or a caller-provided transport for platform sockets, TLS, and deterministic tests.
+- **Pluggable networking**: Built-in POSIX TCP on macOS/Linux/Android/iOS, built-in Winsock TCP on Windows, or a caller-provided transport for platform sockets, TLS, and deterministic tests.
 
 ## What `cadb` Does NOT Do
 
@@ -52,16 +52,15 @@ To keep the library small, auditable, and MIT-pure, `cadb` intentionally exclude
 - **No USB transport**: Only TCP (or caller-supplied `cadb_net_ops_t` stream transports) is supported; no `libusb` / WinUSB / IOKit USB code.
 - **No built-in RSA crypto, key storage, or TLS/SPAKE2 implementation in the core**: Private key storage and signing are delegated to `cadb_auth_provider_t` callbacks. The optional `cadb-pairing` module (`-DCADB_BUILD_PAIRING=ON`, link `cadb::pairing`, include `<cadb/pairing.h>`) provides the wireless-debugging pairing state machine and wire codec, while TLS, SPAKE2, HKDF, AES-GCM, and identity storage remain host backend callbacks. See [Optional wireless-debugging pairing](docs/pairing.md).
 - **No built-in mDNS / Bonjour / NSD implementation**: `cadb-pairing` defines a discovery backend abstraction for `_adb-tls-connect._tcp` and `_adb-tls-pairing._tcp`; browsing itself uses platform APIs (`NWBrowser`, `NsdManager`, Avahi, etc.) in the host.
-- **No built-in Winsock2 backend yet**: Built-in networking targets POSIX (`macOS`, `Linux`, `Android`, `iOS`); Windows consumers can plug in a `cadb_net_ops_t` implementation.
 
 ### Unsupported behavior and error codes
 
 | Condition | Stable behavior |
 | --- | --- |
-| Built-in backend was not compiled and `cadb_net_create()` receives `ops == NULL` | Returns `CADB_ERR_NOT_SUPPORTED`; sets `*out_net` to `NULL`. Provide a custom `cadb_net_ops_t` to use the library without the POSIX backend. |
+| Built-in backend was not compiled and `cadb_net_create()` receives `ops == NULL` | Returns `CADB_ERR_NOT_SUPPORTED`; sets `*out_net` to `NULL`. Provide a custom `cadb_net_ops_t` to use the library without a built-in backend. |
 | An ADB peer requests the STLS upgrade but the transport has no `start_tls` callback | Returns `CADB_ERR_NOT_SUPPORTED`; the caller must provide a TLS-capable transport or use an already-TLS-connected handle. |
-| A second stream is opened while one is active | Returns `CADB_ERR_BUSY`; close the active stream before opening another. Session calls must be serialized by the caller. |
-| USB, host-side ADB server, or a built-in Windows socket backend | These operations have no public entry point in this version, so cannot be invoked and do not return a runtime error. If a later API exposes one while its backend remains unavailable, it will return `CADB_ERR_NOT_SUPPORTED`. |
+| A 65th stream is opened while 64 are active, or a second operation starts on a stream already in use | Returns `CADB_ERR_BUSY`. Operations on different streams may run concurrently from multiple threads; operations on one stream must be serialized. |
+| USB or host-side ADB server | These operations have no public entry point in this version, so cannot be invoked and do not return a runtime error. If a later API exposes one while its backend remains unavailable, it will return `CADB_ERR_NOT_SUPPORTED`. |
 
 ## Remote Android App Management
 
@@ -171,7 +170,7 @@ cadb/
 │   ├── forward.h               # TCP stream and single-connection port forwarding
 │   ├── pairing.h               # Optional wireless-debugging pairing layer
 │   ├── export.h                # Shared/static symbol visibility macros
-│   ├── net.h                   # Transport abstraction & POSIX backend hook
+│   ├── net.h                   # Transport abstraction & built-in backend hook
 │   ├── sync.h                  # SYNC file transfer
 │   ├── task.h                  # APK install, device query, key/text helpers
 │   ├── apps.h                  # Installed-app query and package management
@@ -225,6 +224,7 @@ ctest --test-dir build --output-on-failure
 | `CADB_BUILD_EXAMPLES` | `ON` / `OFF` | Build sample binaries under `examples/` |
 | `CADB_ENABLE_INSTALL` | `ON` / `OFF` | Enable `cmake --install` rules, `cadbConfig.cmake`, and `cadb.pc` |
 | `CADB_WITH_POSIX_NET` | `ON` (non-Windows) / `OFF` (Windows) | Compile the built-in POSIX TCP transport |
+| `CADB_WITH_WINSOCK_NET` | `ON` (Windows) / `OFF` (non-Windows) | Compile the built-in Winsock TCP transport (links `ws2_32`) |
 | `CADB_BUILD_PAIRING` | `OFF` | Build the optional `cadb::pairing` wireless-debugging pairing protocol layer (host supplies TLS/SPAKE2/mDNS backends) |
 | `CADB_STRICT_WARNINGS` | `ON` / `OFF` | Enable `-Wall -Wextra -Wpedantic -Wshadow -Wconversion` (or `/W4`) |
 | `CADB_ENABLE_SANITIZERS` | `OFF` | Instrument cadb and its tests/examples with AddressSanitizer and UndefinedBehaviorSanitizer (GCC/Clang only) |

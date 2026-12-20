@@ -1,15 +1,18 @@
 # cadb
 
-> cadb is a lightweight, dependency-free C11 ADB client library for connecting directly to Android adbd over TCP, without a host-side adb server.
+> cadb is a lightweight, dependency-free C11 ADB client library (libcadb, current release v0.3.0) for connecting directly to Android adbd over TCP, without a host-side adb server.
 
-The project exposes a C ABI for native, mobile, desktop, and embedded applications. The host application owns device discovery, private-key storage, ADB signing, TLS, and platform policy. cadb is MIT licensed.
+The project exposes a C ABI for native, mobile, desktop, and embedded applications: up to 64 concurrent streams per session, Shell v2, SYNC push/pull/stat/list/remove, APK and split-APK install, app management, and single-connection TCP port forwarding. Built-in transports cover POSIX platforms and Windows (Winsock); custom transports can supply TLS. The optional cadb-pairing module provides the Android 11+ wireless-debugging pairing state machine and wire codec, while TLS, SPAKE2, mDNS browsing, private-key storage, and trust policy stay with the host application. Official bindings exist for Swift (Swift Package Manager) and Kotlin/Android (AAR; Maven Central publication pending). cadb is MIT licensed.
 
 ## Documentation
 
 - [Project overview](https://cadb.weenas.com/): Architecture, comparison, scope, and project boundaries.
 - [Quick Start](https://cadb.weenas.com/quick-start.html): Build cadb, connect to a device, integrate with CMake, and handle authentication and transport.
-- [API Reference](https://cadb.weenas.com/api.html): Public macros, types, errors, callbacks, network, ADB, SYNC, task, and discovery APIs.
-- [Samples](https://cadb.weenas.com/samples.html): Authenticated CLI and language integration examples.
+- [API Reference](https://cadb.weenas.com/api.html): Public macros, types, errors, callbacks, network, ADB, SYNC, task, discovery, and optional pairing APIs.
+- [Samples](https://cadb.weenas.com/samples.html): Official bindings, authenticated CLI sample, and language integration examples.
+- [Integration guide](https://github.com/weenas/cadb/blob/main/docs/integration.md): CMake, pkg-config, SPM, Maven, prebuilt archives, and manual FFI consumption.
+- [Pairing](https://github.com/weenas/cadb/blob/main/docs/pairing.md): Optional cadb-pairing module and host backend responsibilities.
+- [API/ABI stability](https://github.com/weenas/cadb/blob/main/docs/api-stability.md) and [distribution](https://github.com/weenas/cadb/blob/main/docs/distribution.md): Versioning, symbol surface, prebuilt archives, Homebrew/vcpkg drafts.
 
 ## Source and license
 

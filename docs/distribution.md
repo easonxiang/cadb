@@ -1,7 +1,9 @@
 # Distribution {#distribution}
 
-libcadb ships as source, as prebuilt archives attached to GitHub
-Releases, and through package-manager drafts kept in `packaging/`.
+libcadb ships as source and through package-manager drafts kept in
+`packaging/`. From the next tagged release onward, prebuilt archives
+are also attached to GitHub Releases by the release workflow;
+v0.3.0 predates that workflow and has no prebuilt archives.
 Until 1.0, pin an immutable release tag or full commit SHA (see
 [api-stability.md](api-stability.md)).
 
@@ -15,6 +17,7 @@ matching `.sha256` file, to the GitHub Release for that tag:
 | Platform | Static | Shared |
 | --- | --- | --- |
 | Linux x86_64 | `cadb-<version>-linux-x86_64-static.tar.gz` | `cadb-<version>-linux-x86_64-shared.tar.gz` |
+| Linux arm64 | `cadb-<version>-linux-arm64-static.tar.gz` | `cadb-<version>-linux-arm64-shared.tar.gz` |
 | macOS arm64 | `cadb-<version>-macos-arm64-static.tar.gz` | `cadb-<version>-macos-arm64-shared.tar.gz` |
 | macOS x86_64 | `cadb-<version>-macos-x86_64-static.tar.gz` | `cadb-<version>-macos-x86_64-shared.tar.gz` |
 | Windows x86_64 | `cadb-<version>-windows-x86_64-static.zip` | `cadb-<version>-windows-x86_64-shared.zip` |
@@ -42,10 +45,10 @@ Static consumers get `CADB_STATIC` from the CMake target and the
 pkg-config Cflags automatically; on Windows a static link also needs
 `ws2_32`, which both integrations already propagate.
 
-Pull requests that touch the packaging inputs and manual
-`workflow_dispatch` runs build the same archives but keep them as
-workflow artifacts only, so packaging changes are verified before a
-tag publishes anything. The workflow refuses to publish when the tag
+Manual `workflow_dispatch` runs build the same archives but keep them
+as workflow artifacts only, so packaging changes can be verified
+before a tag publishes anything. The workflow does not run on pull
+requests. The workflow refuses to publish when the tag
 does not match the CMake project version.
 
 ## Homebrew (draft)
@@ -80,6 +83,6 @@ Before submitting upstream, replace the `SHA512` placeholder in
    packaging drafts that name it).
 2. Merge to `main` with CI green, then tag `vX.Y.Z` and push the tag.
 3. The Release workflow creates the GitHub Release when missing and
-   attaches the eight archives plus their `.sha256` files.
+   attaches the ten archives plus their `.sha256` files.
 4. Update the Homebrew formula `url`/`sha256` and the vcpkg port
    version/`SHA512` for the new release.

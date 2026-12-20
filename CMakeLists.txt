@@ -44,6 +44,7 @@ set(CADB_SOURCES
     src/cadb_sync.c
     src/cadb_task.c
     src/cadb_discovery.c
+    src/cadb_forward.c
 )
 
 if(CADB_WITH_POSIX_NET)

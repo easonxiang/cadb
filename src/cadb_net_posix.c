@@ -222,6 +222,10 @@ static cadb_err_t io_posix(int fd, uint8_t *buffer, size_t length,
                       errno == EWOULDBLOCK)) {
             continue;
         }
+        if (n == 0 && !send_data) {
+            /* Orderly peer shutdown: end-of-stream. */
+            return CADB_OK;
+        }
         if (n <= 0) {
             return CADB_ERR_IO;
         }

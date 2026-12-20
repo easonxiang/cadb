@@ -619,6 +619,14 @@
 <div><dt>Return / output</dt><dd>CADB_OK means protocol success; inspect <code>result-&gt;exit_code</code> for command success. Truncation and total byte counts are returned separately.</dd></div>
 </dl>
 </article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_open_tcp_stream(cadb_t *adb, uint16_t device_port, const cadb_cancel_t *cancel, cadb_stream_t **out_stream)</code></strong></p>
+<p class="api-signature"><strong><code>cadb_err_t cadb_tcp_forward(const cadb_tcp_forward_config_t *config, cadb_net_t *local_net, cadb_socket_t local_handle, const cadb_cancel_t *cancel, cadb_tcp_forward_result_t *out_result)</code></strong></p>
+<dl class="api-details">
+<div><dt>Contract</dt><dd>Declared in <code>forward.h</code>. Bridges one host-accepted local connection to the device <code>tcp:&lt;port&gt;</code> service until close or cancellation, honoring ADB flow control and local half-close. The local handle stays caller-owned; concurrent clients need separate sessions.</dd></div>
+<div><dt>Return / output</dt><dd>Error code; result reports bytes delivered each way and which side closed first.</dd></div>
+</dl>
+</article>
 </div>
           <p>AUTH signing callback receives the 20-byte SHA-1 challenge and must sign it directly as RSA PKCS#1 v1.5 DigestInfo(SHA-1), without hashing it again. Public-key callback returns the ADB-encoded key without a NUL terminator; cadb appends one. Private-key storage remains with the caller.</p>
         </section>

@@ -77,6 +77,7 @@ set(CADB_SOURCES
     src/cadb_task.c
     src/cadb_discovery.c
     src/cadb_forward.c
+    src/cadb_transfer.c
 )
 
 if(CADB_WITH_POSIX_NET)

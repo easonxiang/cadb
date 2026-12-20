@@ -530,8 +530,9 @@ static void print_usage(FILE *out)
             "  shell [command...]        run a shell v2 command, or an\n"
             "                            interactive line shell without one\n"
             "  exec <service>            run a raw ADB service, print output\n"
-            "  push <local> <remote> [--mode <octal>]\n"
-            "  pull <remote> <local>\n"
+            "  push <local> <remote> [--mode <octal>] [--tar|--sync]\n"
+            "                        [--resume]  file or directory tree\n"
+            "  pull <remote> <local> [--tar|--sync] [--resume]\n"
             "  stat <remote>             show remote file metadata\n"
             "  list <remote-dir>         list a remote directory (alias: ls)\n"
             "  install <apk> [split...]  install one APK or a split set\n"
@@ -808,18 +809,33 @@ static int cmd_push_pull(const cli_options_t *options, int argc, char **argv,
                          int first, int is_push)
 {
     cli_session_t session;
-    cadb_sync_t *sync = NULL;
+    cadb_transfer_options_t transfer_options;
+    cadb_transfer_result_t transfer_result;
     uint32_t mode = 0644u;
     cadb_err_t err;
     int result;
     int i;
+    int method_seen = 0;
 
+    memset(&transfer_options, 0, sizeof(transfer_options));
     if (argc - first < 2) {
         print_usage(stderr);
         return CLI_EXIT_USAGE;
     }
     for (i = first + 2; i < argc; ++i) {
-        if (is_push && strcmp(argv[i], "--mode") == 0 && i + 1 < argc) {
+        if (strcmp(argv[i], "--tar") == 0 || strcmp(argv[i], "--sync") == 0) {
+            if (method_seen) {
+                print_usage(stderr);
+                return CLI_EXIT_USAGE;
+            }
+            method_seen = 1;
+            transfer_options.method = strcmp(argv[i], "--tar") == 0
+                                          ? CADB_TRANSFER_TAR
+                                          : CADB_TRANSFER_SYNC;
+        } else if (strcmp(argv[i], "--resume") == 0) {
+            transfer_options.flags |= CADB_TRANSFER_FLAG_RESUME;
+        } else if (is_push && strcmp(argv[i], "--mode") == 0 &&
+                   i + 1 < argc) {
             char *end = NULL;
             unsigned long value;
             errno = 0;
@@ -834,27 +850,42 @@ static int cmd_push_pull(const cli_options_t *options, int argc, char **argv,
             return CLI_EXIT_USAGE;
         }
     }
+    transfer_options.mode = mode;
     result = cli_session_open(options, &session);
     if (result != CLI_EXIT_OK) {
         return result;
     }
-    result = cli_make_sync(&session, &sync);
-    if (result == CLI_EXIT_OK) {
-        if (is_push) {
-            err = cadb_sync_push_file(sync, argv[first], argv[first + 1], mode,
-                                      session.cancel);
-        } else {
-            err = cadb_sync_pull_file(sync, argv[first], argv[first + 1],
-                                      session.cancel);
-        }
-        if (err != CADB_OK) {
-            result = cli_error(err, is_push ? "push" : "pull");
-        } else {
-            printf("%s %s -> %s\n", is_push ? "pushed" : "pulled",
-                   argv[first], argv[first + 1]);
-        }
+    if (is_push) {
+        err = cadb_transfer_push(session.adb, argv[first], argv[first + 1],
+                                 &transfer_options, session.cancel,
+                                 &transfer_result);
+    } else {
+        err = cadb_transfer_pull(session.adb, argv[first], argv[first + 1],
+                                 &transfer_options, session.cancel,
+                                 &transfer_result);
     }
-    cadb_sync_destroy(sync);
+    if (err != CADB_OK) {
+        result = cli_error(err, is_push ? "push" : "pull");
+    } else {
+        const char *method = transfer_result.method_used ==
+                                     CADB_TRANSFER_USED_TAR
+                                 ? "tar"
+                                 : transfer_result.method_used ==
+                                           CADB_TRANSFER_USED_RESUME
+                                       ? "resume"
+                                       : "sync";
+
+        printf("%s %s -> %s (%s%s, %llu bytes, %u files",
+               is_push ? "pushed" : "pulled", argv[first], argv[first + 1],
+               method, transfer_result.fell_back ? ", fell back" : "",
+               (unsigned long long)transfer_result.bytes_transferred,
+               transfer_result.files_transferred);
+        if (transfer_result.resumed_bytes > 0u) {
+            printf(", %llu resumed",
+                   (unsigned long long)transfer_result.resumed_bytes);
+        }
+        printf(")\n");
+    }
     cli_session_close(&session);
     return result;
 }

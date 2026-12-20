@@ -26,7 +26,7 @@ flowchart LR
 
 - **No host ADB stack to ship or supervise** — link the C library into your app and connect directly to the device's ADB TCP endpoint.
 - **Keep security in your app** — ADB signing is provided through callbacks; TLS can use a platform transport. Private keys and trust policy stay with the host application.
-- **Build complete device workflows** — Shell v2, progress-reporting SYNC push/pull with stat/list, APK and split APK (install-multiple) install, installed-app queries, app uninstall/enable/disable, device queries, key events, text input, and single-connection TCP port forwarding are available through one C ABI.
+- **Build complete device workflows** — Shell v2, tar-streaming and resumable file/directory transfer with SYNC fallback and stat/list, APK and split APK (install-multiple) install, installed-app queries, app uninstall/enable/disable, device queries, key events, text input, and single-connection TCP port forwarding are available through one C ABI.
 - **Own timeouts and cancellation** — network operations accept timeouts and a thread-safe cancellation token; transports are injectable for platform integration and tests.
 
 Use cadb from **C/C++, Swift/Objective-C, Android JNI, Flutter/Dart FFI, React Native native modules, Rust, or Python**. Swift and Kotlin/Android have official bindings (see below); the other language examples include the required bridge/FFI layer and are integration starting points, not zero-setup bindings.
@@ -67,7 +67,7 @@ forwarding, with no host adb server. See [docs/cli.md](docs/cli.md).
 
 - **Direct ADB/TCP client**: 24-byte packet framing, CNXN negotiation, callback-based AUTH (at most `CADB_MAX_AUTH_ROUNDS` token challenges), optional STLS upgrade, and up to 64 concurrent streams demultiplexed per session.
 - **Application-ready shell**: Shell v2 captures stdout/stderr separately and returns the device command's exit status.
-- **File and APK workflows**: SYNC pushes and pulls files in chunks up to 65536 bytes, reports progress, supports cancellation, stats and lists remote paths, and best-effort cleans up failed transfers (remote partial on push, local partial on pull); APK tasks report task-ID-scoped transfer progress (aggregated across splits for install-multiple), install/cleanup stage updates, and cleanup errors.
+- **File and APK workflows**: `cadb_transfer_push/pull` move files and directory trees by streaming a ustar archive through the device `tar` over shell v2 (falling back to recursive SYNC), and single files can transfer resumably via a verified `.cadb-part` staging file (see [docs/transfer.md](docs/transfer.md)); SYNC itself pushes and pulls files in chunks up to 65536 bytes, reports progress, supports cancellation, stats and lists remote paths, and best-effort cleans up failed transfers (remote partial on push, local partial on pull); APK tasks report task-ID-scoped transfer progress (aggregated across splits for install-multiple), install/cleanup stage updates, and cleanup errors.
 - **TCP port forwarding**: `cadb_open_tcp_stream()` opens the device `tcp:<port>` service; `cadb_tcp_forward()` bridges one host-accepted local connection to a device port (the `tcpForward(hostPort, targetPort)` equivalent for a single client), honoring ADB flow control, local half-close, cancellation, and byte-count reporting. Listening/accepting stays with the host; concurrent clients may forward over separate streams of the same session from separate threads.
 - **Portable C API**: Opaque handles and a C ABI designed for C++, Swift/Objective-C, JNI, and FFI callers.
 - **Pluggable networking**: Built-in POSIX TCP on macOS/Linux/Android/iOS, built-in Winsock TCP on Windows, or a caller-provided transport for platform sockets, TLS, and deterministic tests.
@@ -207,6 +207,7 @@ cadb/
 │   ├── export.h                # Shared/static symbol visibility macros
 │   ├── net.h                   # Transport abstraction & built-in backend hook
 │   ├── sync.h                  # SYNC file transfer
+│   ├── transfer.h              # Tar streaming + resumable transfer
 │   ├── task.h                  # APK install, device query, key/text helpers
 │   ├── apps.h                  # Installed-app query and package management
 │   ├── types.h                 # Error codes, structs, cadb_cancel_t

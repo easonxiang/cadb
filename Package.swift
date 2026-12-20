@@ -52,6 +52,7 @@ let package = Package(
                 "src/cadb_task.c",
                 "src/cadb_discovery.c",
                 "src/cadb_forward.c",
+                "src/cadb_transfer.c",
             ],
             publicHeadersPath: "include",
             cSettings: [

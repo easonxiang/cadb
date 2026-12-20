@@ -199,7 +199,7 @@ typedef struct fake_stream {
     uint32_t local_id;
     uint32_t remote_id;
     int is_sync;
-    char command[1024];
+    char command[1200];
     uint8_t *stdin_data;
     size_t stdin_length;
     size_t stdin_capacity;
@@ -421,7 +421,7 @@ static int tar_extract(fake_adbd_t *server, const char *dest_dir,
             return 1;
         }
         if (name[0] != '\0' && strcmp(name, ".") != 0) {
-            char path[512];
+            char path[1024];
 
             (void)snprintf(path, sizeof(path), "%s/%s", dest_dir, name);
             if (type == '5') {
@@ -442,7 +442,7 @@ static int tar_create(fake_adbd_t *server, const char *dir, const char *name,
     size_t capacity = 0u;
     size_t i;
     int found = 0;
-    char root[512];
+    char root[1600];
     size_t root_length;
 
     *out = NULL;
@@ -457,7 +457,7 @@ static int tar_create(fake_adbd_t *server, const char *dir, const char *name,
     root_length = strlen(root);
     for (i = 0u; i < FAKE_MAX_ENTRIES; ++i) {
         fake_entry_t *entry = &server->entries[i];
-        char arcname[512];
+        char arcname[1024];
 
         if (!entry->used) {
             continue;
@@ -534,8 +534,8 @@ static command_result_t execute_command(fake_adbd_t *server,
         return result;
     }
     if (strncmp(command, "tar -cf - -C ", 13u) == 0) {
-        char dir[512];
-        char name[256];
+        char dir[1024];
+        char name[512];
         const char *space = strrchr(command + 13, ' ');
 
         server->tar_commands++;
@@ -559,7 +559,7 @@ static command_result_t execute_command(fake_adbd_t *server,
         return result;
     }
     if (strncmp(command, "dd if=", 6u) == 0) {
-        char path[512];
+        char path[1024];
         unsigned long long bs = 512u;
         unsigned long long skip = 0u;
         unsigned long long count = 0u;
@@ -612,7 +612,7 @@ static command_result_t execute_command(fake_adbd_t *server,
         return result;
     }
     if (strncmp(command, "mv -f -- ", 9u) == 0) {
-        char from[512];
+        char from[1024];
         const char *space = strchr(command + 9, ' ');
         fake_entry_t *entry;
 
@@ -629,7 +629,8 @@ static command_result_t execute_command(fake_adbd_t *server,
         }
         delete_entry(server, space + 1);
         entry = find_entry(server, from);
-        (void)snprintf(entry->path, sizeof(entry->path), "%s", space + 1);
+        assert(strlen(space + 1) < sizeof(entry->path));
+        memcpy(entry->path, space + 1, strlen(space + 1) + 1u);
         ensure_parent(server, entry->path);
         return result;
     }
@@ -757,8 +758,8 @@ static int handle_open(fake_adbd_t *server, sock_t sock, uint32_t local_id,
         return 0;
     }
     if (strncmp(service, "shell,v2:", 9u) == 0) {
-        (void)snprintf(stream->command, sizeof(stream->command), "%s",
-                       service + 9);
+        assert(strlen(service + 9) < sizeof(stream->command));
+        memcpy(stream->command, service + 9, strlen(service + 9) + 1u);
         if (!command_needs_stdin(stream->command)) {
             command_result_t result =
                 execute_command(server, stream->command, NULL, 0u);
@@ -822,8 +823,8 @@ static int handle_sync_record(fake_adbd_t *server, sock_t sock,
         if (comma != NULL) {
             *comma = '\0';
         }
-        (void)snprintf(stream->send_path, sizeof(stream->send_path), "%s",
-                       path);
+        assert(strlen(path) < sizeof(stream->send_path));
+        memcpy(stream->send_path, path, strlen(path) + 1u);
         stream->send_length = 0u;
         stream->sending = 1;
         return 1;

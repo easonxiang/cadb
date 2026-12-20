@@ -65,7 +65,8 @@ jobs:
             -DBUILD_SHARED_LIBS="${{ matrix.shared }}" \
             -DCADB_BUILD_TESTS=ON \
             -DCADB_BUILD_EXAMPLES=ON \
-          -DCADB_BUILD_PAIRING=ON \
+            -DCADB_BUILD_PAIRING=ON \
+            -DCADB_BUILD_DEVICE_TESTS=ON \
             -DCADB_STRICT_WARNINGS=ON \
             -DCMAKE_C_FLAGS="-Werror" \
             "${extra_args[@]}"
@@ -93,6 +94,7 @@ jobs:
           -DCADB_BUILD_TESTS=ON
           -DCADB_BUILD_EXAMPLES=ON
           -DCADB_BUILD_PAIRING=ON
+          -DCADB_BUILD_DEVICE_TESTS=ON
           -DCADB_STRICT_WARNINGS=ON
       - name: Build
         run: cmake --build build --config Release --parallel
@@ -211,6 +213,7 @@ jobs:
             -DCADB_BUILD_TESTS=ON \
             -DCADB_BUILD_EXAMPLES=OFF \
             -DCADB_BUILD_PAIRING=ON \
+          -DCADB_BUILD_DEVICE_TESTS=ON \
             -DCADB_STRICT_WARNINGS=ON \
             -DCMAKE_C_FLAGS="-Werror"
 

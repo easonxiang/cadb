@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 
 project(cadb
-    VERSION 1.0.0
+    VERSION 0.4.0
     DESCRIPTION "Lightweight C11 client library for talking directly to adbd over TCP"
     LANGUAGES C
 )
@@ -21,7 +21,7 @@ option(CADB_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSani
 option(CADB_BUILD_PAIRING "Build the optional cadb-pairing protocol layer" OFF)
 option(CADB_BUILD_CLI "Build the cadb command line tool" ${CADB_IS_TOP_LEVEL})
 option(CADB_COVERAGE "Build with gcov coverage instrumentation (GCC/Clang)" OFF)
-option(CADB_BUILD_DEVICE_TESTS "Build the real-device test suite (needs hardware, never in CI)" OFF)
+option(CADB_BUILD_DEVICE_TESTS "Build the real-device test suite (needs hardware to run; CI only compiles it)" OFF)
 
 if(WIN32)
     # Keep DLLs beside test/example executables so CTest can load them.

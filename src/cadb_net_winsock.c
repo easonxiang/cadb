@@ -187,15 +187,40 @@ static cadb_err_t connect_winsock(void *context,
 
         rc = connect(socket_handle, it->ai_addr, (int)it->ai_addrlen);
         if (rc == SOCKET_ERROR && WSAGetLastError() == WSAEWOULDBLOCK) {
-            result = wait_ready(socket_handle, POLLOUT, deadline_ms, cancel);
-            if (result == CADB_OK) {
+            for (;;) {
                 int so_err = 0;
                 int len = (int)sizeof(so_err);
+                struct sockaddr_storage peer_addr;
+                int peer_len = (int)sizeof(peer_addr);
+
+                result = wait_ready(socket_handle, POLLOUT, deadline_ms,
+                                    cancel);
+                if (result != CADB_OK) {
+                    break;
+                }
                 if (getsockopt(socket_handle, SOL_SOCKET, SO_ERROR,
                                (char *)&so_err, &len) == SOCKET_ERROR ||
                     so_err != 0) {
                     result = CADB_ERR_IO;
+                    break;
                 }
+                if (getpeername(socket_handle,
+                                (struct sockaddr *)&peer_addr,
+                                &peer_len) == 0) {
+                    result = CADB_OK;
+                    break;
+                }
+                if (WSAGetLastError() != WSAENOTCONN) {
+                    result = CADB_ERR_IO;
+                    break;
+                }
+                /* WSAPoll can report POLLERR/POLLHUP before SO_ERROR is
+                 * latched on Windows; keep waiting until the deadline. */
+                if (monotonic_ms() >= deadline_ms) {
+                    result = CADB_ERR_TIMEOUT;
+                    break;
+                }
+                Sleep(1u);
             }
         } else {
             result = rc == 0 ? CADB_OK : CADB_ERR_IO;

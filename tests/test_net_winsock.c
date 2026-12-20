@@ -45,7 +45,7 @@ int main(void)
     assert(handle == CADB_INVALID_SOCKET);
 
     set_endpoint(&endpoint, "127.0.0.1", 1u);
-    assert(cadb_net_connect(net, &endpoint, 100u, NULL, &handle) ==
+    assert(cadb_net_connect(net, &endpoint, 2000u, NULL, &handle) ==
            CADB_ERR_IO);
     assert(handle == CADB_INVALID_SOCKET);
 

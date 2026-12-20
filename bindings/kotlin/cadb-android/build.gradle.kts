@@ -65,10 +65,10 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
 }
 
-// Maven Central publishing is configured but not active until the
-// Central Portal account, com.weenas namespace verification, GPG key,
-// and portal token are in place. Until then only publishToMavenLocal
-// is used to verify the POM, sources/javadoc jars, and signing setup.
+// Maven Central publishing via the Central Portal OSSRH staging API.
+// The release workflow supplies MAVEN_CENTRAL_USERNAME/PASSWORD (portal
+// user token) and SIGNING_KEY/SIGNING_PASSWORD (project GPG key) from
+// GitHub secrets; local publishToMavenLocal runs unsigned.
 publishing {
     publications {
         register<MavenPublication>("release") {
@@ -104,6 +104,24 @@ publishing {
                     )
                     url.set("https://github.com/weenas/cadb")
                 }
+            }
+        }
+    }
+    repositories {
+        maven {
+            name = "centralPortal"
+            // Central Portal staging endpoint: uploads land in a staging
+            // repository that the portal validates and releases to
+            // Maven Central (see docs/distribution.md).
+            url = uri(
+                "https://ossrh-staging-api.central.sonatype.com/" +
+                    "service/local/staging/deploy/maven2/",
+            )
+            credentials {
+                username = providers
+                    .environmentVariable("MAVEN_CENTRAL_USERNAME").orNull
+                password = providers
+                    .environmentVariable("MAVEN_CENTRAL_PASSWORD").orNull
             }
         }
     }

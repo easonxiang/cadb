@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Release version, for example v0.1.0
+        description: Release version, for example v1.0.0
         required: true
         type: string
   push:
@@ -13,6 +13,10 @@ on:
 
 permissions:
   contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -39,70 +43,101 @@ jobs:
             cmake_args: -A x64
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Determine release version
+        id: version
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            version="${{ inputs.version }}"
+          else
+            version="${GITHUB_REF_NAME}"
+          fi
+          if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Release version must look like v1.0.0: $version" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Configure
         shell: bash
-        run: cmake -S . -B build -DBUILD_SHARED_LIBS=OFF ${{ matrix.cmake_args }}
+        run: cmake -S . -B build ${{ matrix.cmake_args }}
 
       - name: Build
-        shell: bash
         run: cmake --build build --config Release --parallel
 
       - name: Test
-        shell: bash
-        run: ctest --test-dir build -C Release --output-on-failure
+        run: ctest --test-dir build --build-config Release --output-on-failure
 
-      - name: Stage package
+      - name: Package Unix archive
+        if: runner.os != 'Windows'
         shell: bash
         run: |
-          set -euo pipefail
-          version="${{ inputs.version || github.ref_name }}"
-          package="libcadb-${version}-${{ matrix.name }}"
-          cmake --install build --config Release --prefix "dist/${package}"
-          cp LICENSE README.md "dist/${package}/"
-          mkdir -p "dist/${package}/share/doc/libcadb"
-          cp docs/libcadb-distribution.md "dist/${package}/share/doc/libcadb/"
-          cp -R packaging "dist/${package}/share/doc/libcadb/packaging"
-          if [ "${{ runner.os }}" = "Windows" ]; then
-            7z a "dist/${package}.zip" "./dist/${package}/*"
-          else
-            tar -C dist -czf "dist/${package}.tar.gz" "${package}"
-          fi
+          version="${{ steps.version.outputs.version }}"
+          archive="cadb-${version}-${{ matrix.name }}.tar.gz"
+          mkdir -p "dist/cadb-${version}-${{ matrix.name }}"
+          cp LICENSE "dist/cadb-${version}-${{ matrix.name }}/"
+          find build -maxdepth 2 -type f \( -name 'libcadb.a' -o -name 'libcadb.so' -o -name 'libcadb.dylib' -o -name 'cadb' \) -exec cp {} "dist/cadb-${version}-${{ matrix.name }}/" \;
+          cp -R include "dist/cadb-${version}-${{ matrix.name }}/"
+          tar -C dist -czf "$archive" "cadb-${version}-${{ matrix.name }}"
+          echo "archive=$archive" >> "$GITHUB_ENV"
 
-      - name: Upload artifact
+      - name: Package Windows archive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          $name = "cadb-$version-${{ matrix.name }}"
+          $stage = "dist/$name"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item LICENSE $stage
+          Copy-Item -Recurse include $stage
+          Get-ChildItem -Path build -Recurse -File -Include cadb.lib,cadb.dll,cadb.exe | ForEach-Object { Copy-Item $_.FullName $stage }
+          $archive = "$name.zip"
+          Compress-Archive -Path $stage -DestinationPath $archive
+          "archive=$archive" >> $env:GITHUB_ENV
+
+      - name: Upload release artifact
         uses: actions/upload-artifact@v4
         with:
-          name: libcadb-${{ matrix.name }}
-          path: |
-            dist/*.tar.gz
-            dist/*.zip
+          name: ${{ matrix.name }}
+          path: ${{ env.archive }}
           if-no-files-found: error
 
   release:
-    name: GitHub Release
+    name: publish GitHub release
     needs: build
     runs-on: ubuntu-24.04
-    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
     steps:
-      - name: Download artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: dist
-          merge-multiple: true
-
-      - name: Checksums
+      - name: Determine release version
+        id: version
         shell: bash
         run: |
-          set -euo pipefail
-          cd dist
-          sha256sum * > SHA256SUMS
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            version="${{ inputs.version }}"
+          else
+            version="${GITHUB_REF_NAME}"
+          fi
+          if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Release version must look like v1.0.0: $version" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Publish release
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.version || github.ref_name }}
-          name: ${{ inputs.version || github.ref_name }}
-          files: |
-            dist/*
+          tag_name: ${{ steps.version.outputs.version }}
+          name: cadb ${{ steps.version.outputs.version }}
+          draft: false
+          prerelease: false
           generate_release_notes: true
+          files: release-assets/*

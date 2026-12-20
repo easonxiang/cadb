@@ -53,9 +53,12 @@ v0.4.0 as `com.weenas:cadb-android:0.4.0`. See
 
 ### Command line tool
 
-`cadb` is also a single-binary CLI on top of libcadb -- connect, shell,
-exec, push/pull/stat/list, APK and split-APK install, and TCP port
-forwarding, with no host adb server. See [docs/cli.md](docs/cli.md).
+`cadb` is also a single-binary CLI on top of libcadb -- connect, shell
+(including an interactive PTY shell), exec, push/pull/stat/list, APK
+and split-APK install, and TCP port forwarding, with no host adb
+server. Like `adb`, it remembers connected devices and picks the
+single known/online one by default, so `-s` is only needed with
+several devices online. See [docs/cli.md](docs/cli.md).
 
 [Project website](https://cadb.weenas.com) · [Browse language samples](examples/languages/README.md) · [Quickstart](#quickstart-samples) · [Build and test](#building--testing)
 

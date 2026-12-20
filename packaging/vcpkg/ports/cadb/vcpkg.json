@@ -1,0 +1,23 @@
+{
+  "name": "cadb",
+  "version": "0.3.0",
+  "description": "Lightweight C11 client library for talking directly to adbd over TCP",
+  "homepage": "https://github.com/weenas/cadb",
+  "license": "MIT",
+  "supports": "!uwp",
+  "dependencies": [
+    {
+      "name": "vcpkg-cmake",
+      "host": true
+    },
+    {
+      "name": "vcpkg-cmake-config",
+      "host": true
+    }
+  ],
+  "features": {
+    "pairing": {
+      "description": "Build the optional cadb-pairing wireless-debugging protocol layer"
+    }
+  }
+}

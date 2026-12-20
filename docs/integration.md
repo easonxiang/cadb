@@ -59,6 +59,13 @@ dependencies { implementation("com.weenas:cadb-android:0.3.0") }
 
 See `bindings/kotlin/README.md`.
 
+## Prebuilt archives, Homebrew, vcpkg
+
+GitHub Releases carry prebuilt static/shared archives for macOS,
+Linux, and Windows (with `.sha256` files); draft Homebrew and vcpkg
+packaging lives under `packaging/`. See
+[distribution.md](distribution.md) for details.
+
 ## Manual / FFI
 
 Compile `src/*.c` (plus `src/cadb_net_posix.c` or

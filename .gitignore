@@ -47,3 +47,6 @@ out/
 *.idb
 *.pdb
 *.dwo
+
+# Swift Package Manager
+.build/

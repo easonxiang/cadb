@@ -1,15 +1,14 @@
-# Draft Homebrew formula for libcadb.
-#
-# This file is not yet submitted to homebrew-core or published in a tap.
-# To try it locally:
+# Homebrew formula for libcadb, published via the weenas/homebrew-tap tap:
+#   brew install weenas/tap/cadb
+# The url points at the v1.0.0 tag tarball; sha256 must be updated to that
+# tarball's hash once the tag is pushed (it cannot be known beforehand),
+# then copied to Formula/cadb.rb in the tap repository. See README.md in
+# this directory. To try locally:
 #   brew install --build-from-source ./packaging/homebrew/cadb.rb
-#   brew test cadb
-# Before publishing, bump url/sha256 to the release being packaged and
-# re-run `brew audit --strict cadb` plus `brew test cadb`.
 class Cadb < Formula
   desc "Lightweight C11 client library for talking directly to adbd over TCP"
   homepage "https://github.com/weenas/cadb"
-  url "https://github.com/weenas/cadb/archive/refs/tags/v0.3.0.tar.gz"
+  url "https://github.com/weenas/cadb/archive/refs/tags/v1.0.0.tar.gz"
   sha256 "a09571a16e2e3908a99a56877a681c98f4e951704384888106b7fc943ddd7702"
   license "MIT"
   head "https://github.com/weenas/cadb.git", branch: "main"
@@ -40,5 +39,6 @@ class Cadb < Formula
     C
     system ENV.cc, "test.c", "-I#{include}", "-L#{lib}", "-lcadb", "-o", "test"
     assert_match version.to_s, shell_output("./test")
+    assert_match "cadb #{version}", shell_output("#{bin}/cadb version")
   end
 end

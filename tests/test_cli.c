@@ -787,7 +787,7 @@ int main(void)
     /* version / help / usage / pair placeholder: no device needed. */
     code = run_cli("version");
     assert(code == 0);
-    expect_contains("cadb 0.3.0");
+    expect_contains("cadb 1.0.0");
     code = run_cli("--help");
     assert(code == 0);
     expect_contains("forward");

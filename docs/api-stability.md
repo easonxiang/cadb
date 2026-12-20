@@ -10,20 +10,26 @@ versioned with the library and follow the same policy.
 
 libcadb follows [Semantic Versioning](https://semver.org/):
 
-- **Patch** (`0.3.x`): bug fixes only. No API or ABI changes; upgrading is
+- **Patch** (`1.0.x`): bug fixes only. No API or ABI changes; upgrading is
   always safe.
-- **Minor** (`0.x.0`, pre-1.0): new features, and — while the major version
-  is 0 — possibly breaking API/ABI changes, as SemVer allows. Breaking
-  changes are called out in the release notes.
-- **Major** (`x.0.0`, from 1.0): breaking API/ABI changes only here. Minor
-  releases from 1.0 are backward compatible.
+- **Minor** (`1.x.0`): additive, backward-compatible API/ABI changes only
+  (new functions, new enum values appended, new versioned structs).
+  Existing symbols, signatures, struct layouts, and enum values do not
+  change.
+- **Major** (`x.0.0`): breaking API/ABI changes only here.
+
+**1.0 API freeze.** From v1.0.0 the public C API in `include/cadb/*.h`
+(core and the optional `cadb-pairing` module, as listed in
+`api-symbols.txt` / `api-symbols-pairing.txt`) is frozen for the whole
+1.x series under the rules above. Anything that would break source or
+binary compatibility waits for 2.0.
 
 The version is available at compile time (`CADB_VERSION_MAJOR/MINOR/PATCH`,
 `CADB_VERSION_STRING` in `<cadb/version.h>`) and at run time
 (`cadb_version_string()`, `cadb_version_number()`).
 
-Until 1.0, downstream projects should pin an immutable release tag or full
-commit SHA and upgrade deliberately; do not track the moving `main` branch.
+Downstream projects should pin an immutable release tag (e.g. `v1.0.0`)
+or a full commit SHA; do not track the moving `main` branch.
 
 ## ABI rules
 
@@ -34,9 +40,9 @@ commit SHA and upgrade deliberately; do not track the moving `main` branch.
   for shared builds on Linux/macOS — the exported dynamic symbols drift
   apart. Internal symbols are hidden (`-fvisibility=hidden` /
   `__declspec(dllexport)` only on `CADB_API` declarations).
-- Shared-library `SOVERSION` tracks the ABI epoch: `major.minor` while the
-  version is pre-1.0 (e.g. `libcadb.so.0.3` for 0.3.x), and `major` from
-  1.0 on. A new SOVERSION means binaries must be relinked.
+- Shared-library `SOVERSION` tracks the ABI epoch: `major` from 1.0 on
+  (`libcadb.so.1` for the whole 1.x series). A new SOVERSION means
+  binaries must be relinked and only happens at a major release.
 - Opaque handle types (`cadb_t`, `cadb_stream_t`, `cadb_net_t`,
   `cadb_sync_t`, `cadb_task_runner_t`, `cadb_cancel_t`) may change layout
   freely; never allocate, copy, or inspect them.
@@ -53,9 +59,7 @@ commit SHA and upgrade deliberately; do not track the moving `main` branch.
 ## Deprecation
 
 - Deprecated APIs are marked in the header comment and release notes, keep
-  working for at least one minor release (pre-1.0) or until the next major
-  release (from 1.0), and are removed only in a release that may break ABI
-  under the rules above.
+  working until the next major release, and are removed only there.
 - Behavior changes that could break working callers (error-code mapping,
   timeout/cancellation semantics, ownership rules) are treated as breaking
   changes even if the ABI is unchanged.

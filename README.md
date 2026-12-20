@@ -26,7 +26,7 @@ flowchart LR
 
 - **No host ADB stack to ship or supervise** — link the C library into your app and connect directly to the device's ADB TCP endpoint.
 - **Keep security in your app** — ADB signing is provided through callbacks; TLS can use a platform transport. Private keys and trust policy stay with the host application.
-- **Build complete device workflows** — Shell v2, progress-reporting SYNC push, APK install, installed-app queries, app uninstall/enable/disable, device queries, key events, and text input are available through one C ABI.
+- **Build complete device workflows** — Shell v2, progress-reporting SYNC push/pull with stat/list, APK install, installed-app queries, app uninstall/enable/disable, device queries, key events, and text input are available through one C ABI.
 - **Own timeouts and cancellation** — network operations accept timeouts and a thread-safe cancellation token; transports are injectable for platform integration and tests.
 
 Use cadb from **C/C++, Swift/Objective-C, Android JNI, Flutter/Dart FFI, React Native native modules, Rust, or Python**. The language examples include the required bridge/FFI layer; they are integration starting points, not zero-setup bindings.
@@ -39,7 +39,7 @@ Use cadb from **C/C++, Swift/Objective-C, Android JNI, Flutter/Dart FFI, React N
 
 - **Direct ADB/TCP client**: 24-byte packet framing, CNXN negotiation, callback-based AUTH (at most `CADB_MAX_AUTH_ROUNDS` token challenges), optional STLS upgrade, and serialized streams.
 - **Application-ready shell**: Shell v2 captures stdout/stderr separately and returns the device command's exit status.
-- **File and APK workflows**: SYNC pushes files in chunks up to 65536 bytes, reports progress, supports cancellation, and best-effort cleans up failed remote transfers; APK tasks report task-ID-scoped transfer progress, install/cleanup stage updates, and cleanup errors.
+- **File and APK workflows**: SYNC pushes and pulls files in chunks up to 65536 bytes, reports progress, supports cancellation, stats and lists remote paths, and best-effort cleans up failed transfers (remote partial on push, local partial on pull); APK tasks report task-ID-scoped transfer progress, install/cleanup stage updates, and cleanup errors.
 - **Portable C API**: Opaque handles and a C ABI designed for C++, Swift/Objective-C, JNI, and FFI callers.
 - **Pluggable networking**: Built-in POSIX TCP or a caller-provided transport for platform sockets, TLS, and deterministic tests.
 
@@ -51,7 +51,6 @@ To keep the library small, auditable, and MIT-pure, `cadb` intentionally exclude
 - **No USB transport**: Only TCP (or caller-supplied `cadb_net_ops_t` stream transports) is supported; no `libusb` / WinUSB / IOKit USB code.
 - **No built-in RSA crypto, key storage, or TLS/SPAKE2 implementation in the core**: Private key storage and signing are delegated to `cadb_auth_provider_t` callbacks. The optional `cadb-pairing` module (`-DCADB_BUILD_PAIRING=ON`, link `cadb::pairing`, include `<cadb/pairing.h>`) provides the wireless-debugging pairing state machine and wire codec, while TLS, SPAKE2, HKDF, AES-GCM, and identity storage remain host backend callbacks. See [Optional wireless-debugging pairing](docs/pairing.md).
 - **No built-in mDNS / Bonjour / NSD implementation**: `cadb-pairing` defines a discovery backend abstraction for `_adb-tls-connect._tcp` and `_adb-tls-pairing._tcp`; browsing itself uses platform APIs (`NWBrowser`, `NsdManager`, Avahi, etc.) in the host.
-- **No `SYNC` `pull` / `stat` / `list` yet**: Current `cadb_sync` focuses on pushing files (`SEND`/`DATA`/`DONE`) and removing temporary remote files.
 - **No built-in Winsock2 backend yet**: Built-in networking targets POSIX (`macOS`, `Linux`, `Android`, `iOS`); Windows consumers can plug in a `cadb_net_ops_t` implementation.
 
 ### Unsupported behavior and error codes
@@ -61,7 +60,7 @@ To keep the library small, auditable, and MIT-pure, `cadb` intentionally exclude
 | Built-in backend was not compiled and `cadb_net_create()` receives `ops == NULL` | Returns `CADB_ERR_NOT_SUPPORTED`; sets `*out_net` to `NULL`. Provide a custom `cadb_net_ops_t` to use the library without the POSIX backend. |
 | An ADB peer requests the STLS upgrade but the transport has no `start_tls` callback | Returns `CADB_ERR_NOT_SUPPORTED`; the caller must provide a TLS-capable transport or use an already-TLS-connected handle. |
 | A second stream is opened while one is active | Returns `CADB_ERR_BUSY`; close the active stream before opening another. Session calls must be serialized by the caller. |
-| USB, host-side ADB server, SYNC pull/stat/list, or a built-in Windows socket backend | These operations have no public entry point in this version, so cannot be invoked and do not return a runtime error. If a later API exposes one while its backend remains unavailable, it will return `CADB_ERR_NOT_SUPPORTED`. |
+| USB, host-side ADB server, or a built-in Windows socket backend | These operations have no public entry point in this version, so cannot be invoked and do not return a runtime error. If a later API exposes one while its backend remains unavailable, it will return `CADB_ERR_NOT_SUPPORTED`. |
 
 ## Remote Android App Management
 
@@ -282,9 +281,9 @@ Before 1.0, source and binary compatibility are not guaranteed. Downstream apps
 should pin an immutable release tag or full commit SHA and update deliberately;
 do not track the moving `main` branch.
 
-Remote paths passed to SYNC push/remove and APK install must be absolute, contain
-only ASCII letters, digits, `/`, `_`, `-`, and `.`, and contain no empty, `.` or
-`..` path segments.
+Remote paths passed to SYNC push/pull/stat/list/remove and APK install must be
+absolute, contain only ASCII letters, digits, `/`, `_`, `-`, and `.`, and contain
+no empty, `.` or `..` path segments. SYNC stat/list also accept `/`.
 
 ## Quickstart Samples
 

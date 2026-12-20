@@ -51,3 +51,19 @@ if(CADB_BUILD_PAIRING)
     endif()
     add_test(NAME cadb_test_pairing COMMAND cadb_test_pairing)
 endif()
+
+# Layer-1 integration test: fake adbd over a real loopback socket through
+# the built-in transport. Requires a built-in net backend; without one the
+# public API has no real transport to exercise, so it is skipped.
+if(CADB_WITH_POSIX_NET OR CADB_WITH_WINSOCK_NET)
+    cadb_add_test(cadb_test_integration_fake_adbd test_integration_fake_adbd.c)
+    if(WIN32)
+        target_link_libraries(cadb_test_integration_fake_adbd PRIVATE ws2_32)
+    else()
+        target_link_libraries(cadb_test_integration_fake_adbd PRIVATE pthread)
+    endif()
+    # Bounded waits inside the test should fail long before this; the
+    # timeout is a backstop so CI can never hang on this test.
+    set_tests_properties(cadb_test_integration_fake_adbd
+        PROPERTIES TIMEOUT 60)
+endif()

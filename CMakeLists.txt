@@ -19,6 +19,22 @@ option(CADB_ENABLE_INSTALL "Generate install and package config rules" ${CADB_IS
 option(CADB_STRICT_WARNINGS "Enable strict compiler warnings" ${CADB_IS_TOP_LEVEL})
 option(CADB_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(CADB_BUILD_PAIRING "Build the optional cadb-pairing protocol layer" OFF)
+option(CADB_COVERAGE "Build with gcov coverage instrumentation (GCC/Clang)" OFF)
+
+if(WIN32)
+    # Keep DLLs beside test/example executables so CTest can load them.
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+endif()
+
+if(CADB_COVERAGE)
+    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang|AppleClang" AND NOT MSVC)
+        add_compile_options(--coverage -O0 -g)
+        add_link_options(--coverage)
+    else()
+        message(FATAL_ERROR
+            "CADB_COVERAGE requires GCC or Clang using a non-MSVC driver")
+    endif()
+endif()
 
 if(WIN32)
     # Keep DLLs beside test/example executables so CTest can load them.

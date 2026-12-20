@@ -54,7 +54,8 @@ typedef enum cadb_task_kind {
     CADB_TASK_UNINSTALL_APP = 7,
     CADB_TASK_ENABLE_APP = 8,
     CADB_TASK_DISABLE_APP = 9,
-    CADB_TASK_QUERY_APP_METADATA_V1 = 10
+    CADB_TASK_QUERY_APP_METADATA_V1 = 10,
+    CADB_TASK_QUERY_APP_METADATA_V2 = 11
 } cadb_task_kind_t;
 
 typedef enum cadb_task_state {

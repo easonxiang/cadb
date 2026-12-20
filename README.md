@@ -101,20 +101,25 @@ matches. Each operation returns a task ID, stage, final state and standard
 the shell exit code in caller-provided buffers. The existing ADB I/O timeout
 and cancellation token apply to each operation.
 
-The package label and version name are intentionally reported as unavailable:
-Android does not expose a stable, locale-independent app-label query through
-the ordinary ADB shell interface. `versionCode` is returned only when the
-device's `pm list packages --show-versioncode` output contains a parseable
-value; older package-manager implementations fall back to a plain package
-listing. The system-app and enabled flags come from Package Manager's `-s` and
-`-e` filters. Fields are valid only when their `CADB_APP_FIELD_*` bit is set.
+The base `cadb_task_query_apps` result marks app labels and version names
+unavailable because ordinary ADB shell listing does not provide those values.
+`versionCode` is returned only when the device's `pm list packages
+--show-versioncode` output contains a parseable value; older package-manager
+implementations fall back to a plain package listing. The system-app and
+enabled flags come from Package Manager's `-s` and `-e` filters. Fields are
+valid only when their `CADB_APP_FIELD_*` bit is set.
 
-For device-localized application labels and PNG icons, use the additive,
-versioned `cadb_task_query_app_metadata_v1` task after obtaining package names.
-It leaves `cadb_task_query_apps` and its ABI unchanged, returns fields through
-a callback with explicit availability flags, and uses bounded temporary helper
-deployment. Its ownership, limits, compatibility caveats, and example are
-documented in [Installed app display names and icons](docs/app-metadata.md).
+For device-localized application labels, the original PackageManager
+`versionName`, PNG icons, and per-volume storage statistics, use the additive,
+versioned `cadb_task_query_app_metadata_v1` task after obtaining package names
+for display names and icons. Use `cadb_task_query_app_metadata_v2` when version
+and storage details are also needed; v1's public layout remains unchanged.
+It leaves `cadb_task_query_apps` and its ABI unchanged, reports independent
+field availability through a callback, and uses a bounded temporary helper.
+Storage statistics require Android API 26+ and a device that permits the ADB
+shell identity to query `PACKAGE_USAGE_STATS`; otherwise the affected fields
+are unavailable with a per-item error. Ownership, limits, compatibility notes,
+and an example are documented in [Installed app metadata](docs/app-metadata.md).
 
 By default, uninstall/enable/disable first check the system-package listing and
 refuse a package identified as a system app with

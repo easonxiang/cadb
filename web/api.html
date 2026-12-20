@@ -617,8 +617,8 @@
         </section>
 
         <section class="guide-section" id="sync" aria-labelledby="sync-title">
-          <p class="eyebrow">05 / FILE TRANSFER</p><h2 id="sync-title">SYNC push and remote cleanup</h2>
-          <p>Declared in <code>sync.h</code>. The current API supports file push and remote removal. <code>CADB_SYNC_MAX_CHUNK_SIZE</code> is 65536 bytes.</p>
+          <p class="eyebrow">05 / FILE TRANSFER</p><h2 id="sync-title">SYNC push, pull, stat, list, and remote cleanup</h2>
+          <p>Declared in <code>sync.h</code>. The API supports file push/pull, remote stat/list, and remote removal. <code>CADB_SYNC_MAX_CHUNK_SIZE</code> is 65536 bytes.</p>
           <div class="api-list">
 <article class="api-entry">
 <p class="api-signature"><strong><code>cadb_err_t cadb_sync_create(const cadb_sync_config_t *config, cadb_sync_t **out_sync)</code></strong></p>
@@ -636,6 +636,24 @@
 <p class="api-signature"><strong><code>cadb_err_t cadb_sync_push_file(cadb_sync_t *sync, const char *local_path, const char *remote_path, uint32_t mode, const cadb_cancel_t *cancel)</code></strong></p>
 <dl class="api-details">
 <div><dt>Contract and return values</dt><dd>Pushes a file and reports progress. On failure/cancellation, best-effort remote cleanup runs; original transfer error takes precedence.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_sync_stat(cadb_sync_t *sync, const char *remote_path, cadb_sync_stat_t *out_stat, const cadb_cancel_t *cancel)</code></strong></p>
+<dl class="api-details">
+<div><dt>Contract and return values</dt><dd>Stats a remote path (lstat semantics). A missing path returns <code>CADB_OK</code> with <code>exists == false</code>.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_sync_list(cadb_sync_t *sync, const char *remote_path, cadb_sync_entry_t *entries, size_t entries_capacity, size_t *out_count, bool *out_truncated, const cadb_cancel_t *cancel)</code></strong></p>
+<dl class="api-details">
+<div><dt>Contract and return values</dt><dd>Lists a remote directory into a caller-owned array (capacity at most 4096). Overflow entries are drained and reported through <code>out_truncated</code>; long names are truncated and flagged per entry.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_sync_pull_file(cadb_sync_t *sync, const char *remote_path, const char *local_path, const cadb_cancel_t *cancel)</code></strong></p>
+<dl class="api-details">
+<div><dt>Contract and return values</dt><dd>Pulls a remote file with progress. Directories and missing paths fail before the local file is created; the partial local file is removed on failure/cancellation.</dd></div>
 </dl>
 </article>
 <article class="api-entry">
@@ -715,7 +733,7 @@
             <li><strong>Pin the source.</strong> Before 1.0, source and binary compatibility are not guaranteed. Depend on a release tag or full commit SHA, not a moving branch.</li>
             <li><strong>Match the transport to the platform.</strong> The built-in backend is POSIX TCP and accepts numeric IPv4/IPv6 addresses. Windows or custom TLS verification policy requires caller-provided <code>cadb_net_ops_t</code>.</li>
             <li><strong>Provide TLS where required.</strong> The library exposes an optional TLS-upgrade callback but does not bundle a TLS implementation or pairing flow.</li>
-            <li><strong>Observe current feature boundaries.</strong> SYNC supports push/remove only; host-side adb server, USB transport, SYNC pull/stat/list, and built-in Windows sockets have no public entry point in this version.</li>
+            <li><strong>Observe current feature boundaries.</strong> SYNC supports push/pull/stat/list/remove; host-side adb server, USB transport, and built-in Windows sockets have no public entry point in this version.</li>
             <li><strong>Keep operations serialized.</strong> A session supports one active stream and must not be used concurrently. Only its cancellation token is designed to be shared across threads.</li>
             <li><strong>Preserve MIT notices.</strong> Closed-source redistribution is allowed when the cadb copyright and permission notice are included.</li>
           </ul>

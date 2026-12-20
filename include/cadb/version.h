@@ -9,9 +9,9 @@ extern "C" {
 #endif
 
 #define CADB_VERSION_MAJOR 0
-#define CADB_VERSION_MINOR 1
+#define CADB_VERSION_MINOR 2
 #define CADB_VERSION_PATCH 0
-#define CADB_VERSION_STRING "0.1.0"
+#define CADB_VERSION_STRING "0.2.0"
 
 /**
  * Returns the library version string (e.g. "0.1.0").

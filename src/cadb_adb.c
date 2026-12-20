@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 #include "cadb/adb.h"
+#include "cadb_internal.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -15,7 +17,9 @@ struct cadb_session {
     uint32_t closed_local[CADB_CLOSED_STREAM_CACHE];
     uint32_t closed_remote[CADB_CLOSED_STREAM_CACHE];
     size_t closed_next;
+    bool stream_open;
     char peer_banner[1024];
+    bool connect_started;
     bool connected;
 };
 
@@ -178,6 +182,12 @@ cadb_err_t cadb_connect(cadb_t *adb, const cadb_cancel_t *cancel)
     if (adb == NULL) {
         return CADB_ERR_INVALID_ARGUMENT;
     }
+    if (adb->connect_started) {
+        return CADB_ERR_BUSY;
+    }
+    if (cadb_cancel_is_triggered(cancel)) {
+        return CADB_ERR_CANCELLED;
+    }
 
     connect_timeout = adb->config.auth_timeout_ms != 0u
                           ? adb->config.auth_timeout_ms
@@ -195,6 +205,7 @@ cadb_err_t cadb_connect(cadb_t *adb, const cadb_cancel_t *cancel)
         return CADB_ERR_NO_MEMORY;
     }
 
+    adb->connect_started = true;
     err = send_packet(adb, CADB_CMD_CNXN, adb->config.protocol_version,
                       adb->max_payload, (const uint8_t *)banner,
                       (uint32_t)banner_len, connect_timeout, cancel);
@@ -227,7 +238,13 @@ cadb_err_t cadb_connect(cadb_t *adb, const cadb_cancel_t *cancel)
         }
 
         if (packet.command == CADB_CMD_CNXN) {
-            if (packet.arg1 > 0u && packet.arg1 < adb->max_payload) {
+            if (packet.arg0 < CADB_PROTOCOL_MIN_VERSION ||
+                packet.arg0 > adb->config.protocol_version ||
+                packet.arg1 == 0u) {
+                err = CADB_ERR_PROTOCOL;
+                break;
+            }
+            if (packet.arg1 < adb->max_payload) {
                 adb->max_payload = packet.arg1;
             }
             if (packet.payload_length > 0u) {
@@ -245,12 +262,18 @@ cadb_err_t cadb_connect(cadb_t *adb, const cadb_cancel_t *cancel)
         }
 
         if (packet.command != CADB_CMD_AUTH || packet.arg0 != CADB_AUTH_TOKEN ||
-            packet.payload_length == 0u) {
+            packet.arg1 != 0u || packet.payload_length != CADB_AUTH_TOKEN_SIZE) {
             err = CADB_ERR_PROTOCOL;
             break;
         }
 
-        if (auth_round++ == 0u && adb->config.auth.sign != NULL) {
+        if (auth_round >= CADB_MAX_AUTH_ROUNDS) {
+            err = CADB_ERR_AUTH;
+            break;
+        }
+        ++auth_round;
+
+        if (auth_round == 1u && adb->config.auth.sign != NULL) {
             uint8_t signature[4096];
             size_t sig_len = 0;
 
@@ -325,6 +348,9 @@ cadb_err_t cadb_open_stream(cadb_t *adb, const char *service,
         return CADB_ERR_INVALID_ARGUMENT;
     }
     *out_stream = NULL;
+    if (adb->stream_open) {
+        return CADB_ERR_BUSY;
+    }
 
     service_len = strlen(service) + 1u;
     if (service_len > adb->max_payload) {
@@ -371,6 +397,7 @@ cadb_err_t cadb_open_stream(cadb_t *adb, const char *service,
     }
 
     stream->remote_id = packet.arg0;
+    adb->stream_open = true;
     *out_stream = stream;
     return CADB_OK;
 }
@@ -443,6 +470,9 @@ cadb_err_t cadb_stream_read(cadb_stream_t *stream, uint8_t *buffer,
         return CADB_ERR_INVALID_ARGUMENT;
     }
     *out_read = 0;
+    if (capacity == 0u) {
+        return CADB_OK;
+    }
 
     if (stream->read_off < stream->read_len) {
         size_t avail = stream->read_len - stream->read_off;
@@ -526,6 +556,7 @@ void cadb_stream_close(cadb_stream_t *stream)
                                stream->remote_id);
         stream->closed = true;
     }
+    stream->adb->stream_open = false;
     free(stream->read_buf);
     free(stream);
 }
@@ -579,6 +610,190 @@ cadb_err_t cadb_exec(cadb_t *adb, const char *service, uint8_t *response,
 
     if (out_length != NULL) {
         *out_length = used;
+    }
+    return err;
+}
+
+/* Incremental shell v2 record parser: records may split at any byte. */
+typedef struct cadb_shell_v2_parser {
+    uint8_t header[5];
+    size_t header_len;
+    uint8_t id;
+    uint32_t payload_len;
+    uint32_t payload_done;
+    uint8_t exit_code;
+} cadb_shell_v2_parser_t;
+
+static uint64_t add_saturating_u64(uint64_t value, size_t increment)
+{
+    uint64_t amount = (uint64_t)increment;
+    return value > UINT64_MAX - amount ? UINT64_MAX : value + amount;
+}
+
+static cadb_err_t shell_v2_feed(cadb_shell_v2_parser_t *parser,
+                                const uint8_t *data, size_t length,
+                                uint8_t *stdout_buf, size_t stdout_capacity,
+                                size_t *stdout_used, uint8_t *stderr_buf,
+                                size_t stderr_capacity, size_t *stderr_used,
+                                int *exit_code, bool *exit_seen,
+                                uint64_t *stdout_total,
+                                uint64_t *stderr_total)
+{
+    size_t off = 0;
+
+    while (off < length) {
+        size_t take;
+        size_t copy;
+        size_t room;
+
+        if (parser->header_len < sizeof(parser->header)) {
+            size_t need = sizeof(parser->header) - parser->header_len;
+
+            take = length - off < need ? length - off : need;
+            memcpy(parser->header + parser->header_len, data + off, take);
+            parser->header_len += take;
+            off += take;
+            if (parser->header_len < sizeof(parser->header)) {
+                return CADB_OK;
+            }
+            parser->id = parser->header[0];
+            parser->payload_len = cadb_load_le32(parser->header + 1);
+            parser->payload_done = 0;
+            if (parser->id != CADB_SHELL_V2_STDOUT &&
+                parser->id != CADB_SHELL_V2_STDERR &&
+                parser->id != CADB_SHELL_V2_EXIT) {
+                return CADB_ERR_PROTOCOL;
+            }
+            if (parser->id == CADB_SHELL_V2_EXIT &&
+                parser->payload_len != 1u) {
+                return CADB_ERR_PROTOCOL;
+            }
+        }
+
+        take = length - off;
+        if (take > (size_t)(parser->payload_len - parser->payload_done)) {
+            take = (size_t)(parser->payload_len - parser->payload_done);
+        }
+        if (parser->id == CADB_SHELL_V2_STDOUT) {
+            *stdout_total = add_saturating_u64(*stdout_total, take);
+            if (stdout_buf != NULL && *stdout_used < stdout_capacity) {
+                room = stdout_capacity - *stdout_used;
+                copy = take < room ? take : room;
+                memcpy(stdout_buf + *stdout_used, data + off, copy);
+                *stdout_used += copy;
+            }
+        } else if (parser->id == CADB_SHELL_V2_STDERR) {
+            *stderr_total = add_saturating_u64(*stderr_total, take);
+            if (stderr_buf != NULL && *stderr_used < stderr_capacity) {
+                room = stderr_capacity - *stderr_used;
+                copy = take < room ? take : room;
+                memcpy(stderr_buf + *stderr_used, data + off, copy);
+                *stderr_used += copy;
+            }
+        } else {
+            parser->exit_code = data[off];
+        }
+        parser->payload_done += (uint32_t)take;
+        off += take;
+
+        if (parser->payload_done == parser->payload_len) {
+            if (parser->id == CADB_SHELL_V2_EXIT && !*exit_seen) {
+                *exit_code = (int)parser->exit_code;
+                *exit_seen = true;
+            }
+            parser->header_len = 0;
+        }
+    }
+    return CADB_OK;
+}
+
+cadb_err_t cadb_exec_shell_v2(cadb_t *adb, const char *command,
+                              uint8_t *stdout_buf, size_t stdout_capacity,
+                              uint8_t *stderr_buf, size_t stderr_capacity,
+                              cadb_shell_v2_result_t *out_result,
+                              const cadb_cancel_t *cancel)
+{
+    cadb_stream_t *stream = NULL;
+    uint8_t *scratch = NULL;
+    char *service = NULL;
+    size_t service_len;
+    cadb_shell_v2_parser_t parser;
+    cadb_err_t err;
+    int exit_code = -1;
+    bool exit_seen = false;
+    size_t stdout_used = 0;
+    size_t stderr_used = 0;
+    uint64_t stdout_total = 0u;
+    uint64_t stderr_total = 0u;
+
+    if (adb == NULL || command == NULL ||
+        (stdout_buf == NULL && stdout_capacity > 0u) ||
+        (stderr_buf == NULL && stderr_capacity > 0u)) {
+        return CADB_ERR_INVALID_ARGUMENT;
+    }
+    if (out_result != NULL) {
+        out_result->exit_code = -1;
+        out_result->stdout_length = 0;
+        out_result->stderr_length = 0;
+        out_result->stdout_total_bytes = 0u;
+        out_result->stderr_total_bytes = 0u;
+        out_result->stdout_truncated = false;
+        out_result->stderr_truncated = false;
+    }
+
+    service_len = strlen("shell,v2:") + strlen(command) + 1u;
+    service = malloc(service_len);
+    scratch = malloc(adb->max_payload);
+    if (service == NULL || scratch == NULL) {
+        free(service);
+        free(scratch);
+        return CADB_ERR_NO_MEMORY;
+    }
+    (void)snprintf(service, service_len, "shell,v2:%s", command);
+    memset(&parser, 0, sizeof(parser));
+
+    err = cadb_open_stream(adb, service, cancel, &stream);
+    free(service);
+    if (err != CADB_OK) {
+        free(scratch);
+        return err;
+    }
+
+    for (;;) {
+        size_t got = 0;
+
+        err = cadb_stream_read(stream, scratch, adb->max_payload, &got, cancel);
+        if (err != CADB_OK || got == 0u) {
+            break;
+        }
+        err = shell_v2_feed(&parser, scratch, got, stdout_buf, stdout_capacity,
+                            &stdout_used, stderr_buf, stderr_capacity,
+                            &stderr_used, &exit_code, &exit_seen,
+                            &stdout_total, &stderr_total);
+        if (err != CADB_OK) {
+            break;
+        }
+    }
+
+    if (err == CADB_OK &&
+        (parser.header_len != 0u ||
+         parser.payload_done != parser.payload_len)) {
+        err = CADB_ERR_PROTOCOL;
+    }
+
+    cadb_stream_close(stream);
+    free(scratch);
+
+    if (out_result != NULL) {
+        out_result->exit_code = exit_code;
+        out_result->stdout_length = stdout_used;
+        out_result->stderr_length = stderr_used;
+        out_result->stdout_total_bytes = stdout_total;
+        out_result->stderr_total_bytes = stderr_total;
+        out_result->stdout_truncated =
+            stdout_total > (uint64_t)stdout_used;
+        out_result->stderr_truncated =
+            stderr_total > (uint64_t)stderr_used;
     }
     return err;
 }

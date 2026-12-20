@@ -1,0 +1,734 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1016">
+  <link rel="icon" href="branding/favicon.svg" type="image/svg+xml">
+  <link rel="alternate icon" href="branding/favicon.ico" sizes="any">
+  <meta name="description" content="Detailed public API reference for cadb: macros, error codes, structures, enums, transports, ADB, SYNC, tasks, and discovery.">
+  <link rel="canonical" href="https://cadb.weenas.com/api.html">
+  <link rel="describedby" href="https://cadb.weenas.com/llms.txt">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="cadb">
+  <meta property="og:title" content="API Reference — cadb">
+  <meta property="og:description" content="Detailed public API reference for cadb: macros, error codes, structures, enums, transports, ADB, SYNC, tasks, and discovery.">
+  <meta property="og:url" content="https://cadb.weenas.com/api.html">
+  <meta property="og:image" content="https://cadb.weenas.com/branding/cadb-logo-dark-512.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="512">
+  <meta property="og:image:height" content="512">
+  <meta property="og:image:alt" content="cadb C11 ADB client library logo">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://cadb.weenas.com/branding/cadb-logo-dark-512.png">
+
+  <title>API Reference — cadb</title>
+  <link rel="stylesheet" href="styles.css?v=api-definitions-2">
+</head>
+<body class="quickstart-page">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html" aria-label="cadb home"><img class="brand-logo" src="branding/cadb-logo-dark.svg" alt=""><span class="brand-name">cadb</span></a>
+      <nav class="main-nav" aria-label="Main navigation">
+        <a href="quick-start.html">Quick Start</a>
+        <a href="samples.html#authenticated-cli">Samples</a>
+        <a href="api.html#overview" aria-current="page">API</a>
+        <a href="index.html#architecture">Architecture</a>
+        <a href="index.html#comparison">Comparison</a>
+        <a href="index.html#scope">Scope</a>
+        <a href="index.html#ecosystem">Ecosystem</a>
+        <a class="nav-github" href="https://github.com/weenas/cadb" target="_blank" rel="noreferrer">GitHub <span aria-hidden="true">↗</span></a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="guide-hero" aria-labelledby="guide-title">
+      <div class="container">
+        <p class="eyebrow">C API reference <span aria-hidden="true">/</span> headers</p>
+        <h1 id="guide-title">API<span class="accent">.</span></h1>
+        <p class="guide-lede">Public macros, types, ownership rules, return values, and function contracts, organized by the headers exported through <code>cadb/cadb.h</code>.</p>
+        <div class="guide-facts"><span><i class="status-dot" aria-hidden="true"></i> C11 / C ABI</span><span>Opaque handles</span><span>Explicit errors</span><span>MIT License</span></div>
+      </div>
+    </section>
+
+    <div class="container quick-layout">
+      <aside class="quick-sidebar" aria-label="API reference contents">
+        <p class="sidebar-heading">On this page</p>
+        <nav aria-label="API reference sections"><ol class="toc-list">
+          <li><a href="#overview"><span>01</span> Overview &amp; returns</a></li>
+          <li><a href="#types"><span>02</span> Shared types</a></li>
+          <li><a href="#network"><span>03</span> Network</a></li>
+          <li><a href="#adb"><span>04</span> ADB session</a></li>
+          <li><a href="#sync"><span>05</span> SYNC</a></li>
+          <li><a href="#tasks"><span>06</span> Tasks</a></li>
+          <li><a href="#discovery"><span>07</span> Discovery</a></li>
+          <li><a href="#compatibility"><span>08</span> Compatibility</a></li>
+        </ol></nav>
+      </aside>
+
+      <article class="guide-content">
+        <section class="guide-section" id="overview" aria-labelledby="overview-title">
+          <p class="eyebrow">01 / CONTRACT</p>
+          <h2 id="overview-title">Include the API and interpret results</h2>
+          <p>Include <code>&lt;cadb/cadb.h&gt;</code> for the complete public API. Individual headers can also be included when a module boundary is useful. All declarations use C linkage when included from C++.</p>
+          <h3 class="subheading">Return-value convention</h3>
+          <p>Functions returning <code>cadb_err_t</code> report the operation or transport status. <code>CADB_OK</code> means that the library-level operation completed; it does not necessarily mean a remote command succeeded. Check the relevant output field, such as Shell v2 <code>exit_code</code> or task <code>result</code>. Output handles and result structs are caller-owned unless stated otherwise.</p>
+          <div class="api-list">
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>CADB_OK</code> (0)</strong></h3>
+<dl class="api-details">
+<div><dt>Meaning</dt><dd>Success</dd></div>
+<div><dt>Typical context</dt><dd>Operation completed; inspect remote exit/task result where applicable.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>CADB_ERR_INVALID_ARGUMENT</code> (1)</strong></h3>
+<dl class="api-details">
+<div><dt>Meaning</dt><dd>Invalid input</dd></div>
+<div><dt>Typical context</dt><dd>Null output, invalid length, malformed address or path.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>CADB_ERR_NO_MEMORY</code> (2)</strong></h3>
+<dl class="api-details">
+<div><dt>Meaning</dt><dd>Allocation failed</dd></div>
+<div><dt>Typical context</dt><dd>Object or packet allocation.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>CADB_ERR_IO</code> (3)</strong></h3>
+<dl class="api-details">
+<div><dt>Meaning</dt><dd>Transport I/O failure</dd></div>
+<div><dt>Typical context</dt><dd>Socket callback failed or made invalid zero progress.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>CADB_ERR_TIMEOUT</code> (4)</strong></h3>
+<dl class="api-details">
+<div><dt>Meaning</dt><dd>Deadline elapsed</dd></div>
+<div><dt>Typical context</dt><dd>Connect, read, write, handshake, or service operation.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>CADB_ERR_CANCELLED</code> (5)</strong></h3>
+<dl class="api-details">
+<div><dt>Meaning</dt><dd>Cancellation requested</dd></div>
+<div><dt>Typical context</dt><dd>A blocking operation observed its cancellation token.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>CADB_ERR_PROTOCOL</code> (6)</strong></h3>
+<dl class="api-details">
+<div><dt>Meaning</dt><dd>Invalid ADB/SYNC exchange</dd></div>
+<div><dt>Typical context</dt><dd>Bad frame, unexpected packet, or malformed peer response.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>CADB_ERR_AUTH</code> (7)</strong></h3>
+<dl class="api-details">
+<div><dt>Meaning</dt><dd>Authentication failed</dd></div>
+<div><dt>Typical context</dt><dd>AUTH challenge rejected, callback failed, or challenge limit reached.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>CADB_ERR_NOT_SUPPORTED</code> (8)</strong></h3>
+<dl class="api-details">
+<div><dt>Meaning</dt><dd>Backend capability unavailable</dd></div>
+<div><dt>Typical context</dt><dd>Built-in transport absent or TLS hook not implemented.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>CADB_ERR_INSTALL</code> (9)</strong></h3>
+<dl class="api-details">
+<div><dt>Meaning</dt><dd>APK installation failed</dd></div>
+<div><dt>Typical context</dt><dd>Remote package manager reported installation failure.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>CADB_ERR_INTERNAL</code> (10)</strong></h3>
+<dl class="api-details">
+<div><dt>Meaning</dt><dd>Internal failure</dd></div>
+<div><dt>Typical context</dt><dd>Unexpected library invariant failure.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>CADB_ERR_COMMAND_FAILED</code> (11)</strong></h3>
+<dl class="api-details">
+<div><dt>Meaning</dt><dd>Remote command failed</dd></div>
+<div><dt>Typical context</dt><dd>SYNC remove command returned a nonzero exit status.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>CADB_ERR_BUSY</code> (12)</strong></h3>
+<dl class="api-details">
+<div><dt>Meaning</dt><dd>Object cannot accept this operation now</dd></div>
+<div><dt>Typical context</dt><dd>Concurrent task or second active ADB stream.</dd></div>
+</dl>
+</article>
+</div>
+          <div class="api-list">
+            <article class="api-entry">
+              <p class="api-signature"><strong><code>const char *cadb_err_str(cadb_err_t err)</code></strong></p>
+              <p>Returns a static human-readable identifier for an error code. Use the enum value as the stable programmatic result; keep localized UI wording in the host application.</p>
+              <dl class="api-details"><div><dt>Parameter</dt><dd><code>err</code>: error code to describe.</dd></div><div><dt>Return</dt><dd>Pointer to a static string; the caller does not free it.</dd></div></dl>
+            </article>
+          </div>
+          <h3 class="subheading">Version and export macros</h3>
+          <div class="api-list">
+<article class="api-entry">
+<p class="api-signature"><strong><code>CADB_VERSION_MAJOR</code>, <code>CADB_VERSION_MINOR</code>, <code>CADB_VERSION_PATCH</code></strong></p>
+<dl class="api-details">
+<div><dt>Definition</dt><dd><code>0</code>, <code>2</code>, <code>0</code></dd></div>
+<div><dt>Use</dt><dd>Compile-time version components from <code>version.h</code>.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>CADB_VERSION_STRING</code></strong></p>
+<dl class="api-details">
+<div><dt>Definition</dt><dd><code>"0.2.0"</code></dd></div>
+<div><dt>Use</dt><dd>Compile-time version string.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>const char *cadb_version_string(void)</code></strong></p>
+<dl class="api-details">
+<div><dt>Definition</dt><dd>Returns <code>const char *</code></dd></div>
+<div><dt>Use</dt><dd>Runtime version string; static storage.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>unsigned int cadb_version_number(void)</code></strong></p>
+<dl class="api-details">
+<div><dt>Definition</dt><dd><code>(major &lt;&lt; 16) | (minor &lt;&lt; 8) | patch</code></dd></div>
+<div><dt>Use</dt><dd>Packed numeric version.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>CADB_API</code></strong></p>
+<dl class="api-details">
+<div><dt>Definition</dt><dd>Visibility/import-export annotation</dd></div>
+<div><dt>Use</dt><dd>Defined by the build for shared-library exports; empty for static builds with <code>CADB_STATIC</code>.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>CADB_INVALID_SOCKET</code></strong></p>
+<dl class="api-details">
+<div><dt>Definition</dt><dd><code>(cadb_socket_t)-1</code></dd></div>
+<div><dt>Use</dt><dd>Invalid socket-handle sentinel.</dd></div>
+</dl>
+</article>
+</div>
+        </section>
+
+        <section class="guide-section" id="types" aria-labelledby="types-title">
+          <p class="eyebrow">02 / SHARED TYPES</p><h2 id="types-title">Enums, value structs, and cancellation</h2>
+          <p>These declarations live in <code>types.h</code>. Endpoint, device, progress, and task records are caller-visible value types. Network, ADB, SYNC, task-runner, and cancellation objects are opaque handles.</p>
+          <h3 class="subheading">Enums</h3>
+          <div class="api-list">
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>cadb_err_t</code></strong></h3>
+<dl class="api-details">
+<div><dt>Values</dt><dd><code>CADB_OK</code>, <code>CADB_ERR_*</code> 1–12</dd></div>
+<div><dt>Meaning</dt><dd>Operation status; full names and values are listed above.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>cadb_device_kind_t</code></strong></h3>
+<dl class="api-details">
+<div><dt>Values</dt><dd><code>UNKNOWN=0</code>, <code>ANDROID_TV=1</code>, <code>CAST_TARGET=2</code>, <code>GENERIC_LAN=3</code></dd></div>
+<div><dt>Meaning</dt><dd>Classification supplied by a device query or host.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>cadb_device_state_t</code></strong></h3>
+<dl class="api-details">
+<div><dt>Values</dt><dd><code>DISCONNECTED=0</code>, <code>CONNECTING=1</code>, <code>AUTHENTICATING=2</code>, <code>READY=3</code>, <code>BUSY=4</code>, <code>ERROR=5</code></dd></div>
+<div><dt>Meaning</dt><dd>Lifecycle state for device-facing application logic.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>cadb_task_kind_t</code></strong></h3>
+<dl class="api-details">
+<div><dt>Values</dt><dd><code>INSTALL_APK=1</code>, <code>QUERY_DEVICE=2</code>, <code>SEND_KEY=3</code>, <code>SEND_TEXT=4</code>, <code>EXEC_COMMAND=5</code></dd></div>
+<div><dt>Meaning</dt><dd>Kind of synchronous task.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>cadb_task_state_t</code></strong></h3>
+<dl class="api-details">
+<div><dt>Values</dt><dd><code>IDLE=0</code>, <code>RUNNING=1</code>, <code>SUCCEEDED=2</code>, <code>FAILED=3</code>, <code>CANCELLED=4</code></dd></div>
+<div><dt>Meaning</dt><dd>Task result state.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>cadb_task_stage_t</code></strong></h3>
+<dl class="api-details">
+<div><dt>Values</dt><dd><code>NONE=0</code>, <code>FILE_TRANSFER=1</code>, <code>INSTALL_COMMAND=2</code>, <code>CLEANUP=3</code>, <code>COMPLETE=4</code></dd></div>
+<div><dt>Meaning</dt><dd>Progress stage delivered to task observers.</dd></div>
+</dl>
+</article>
+</div>
+          <h3 class="subheading">Public structs</h3>
+          <div class="api-list">
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>cadb_endpoint_t</code></strong></h3>
+<dl class="api-details">
+<div><dt>Fields</dt><dd><code>host[256]</code>, <code>port</code></dd></div>
+<div><dt>Contract</dt><dd>Numeric IPv4/IPv6 accepted by built-in POSIX transport; port is 16-bit.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>cadb_device_info_t</code></strong></h3>
+<dl class="api-details">
+<div><dt>Fields</dt><dd><code>kind</code>, <code>state</code>, <code>endpoint</code>, <code>serial</code>, <code>name</code>, <code>model</code>, <code>brand</code>, <code>manufacturer</code>, <code>android_version</code>, <code>api_level</code>, <code>architecture</code>, <code>device</code></dd></div>
+<div><dt>Contract</dt><dd>Fixed-size, NUL-terminated text buffers filled by device query or discovery.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>cadb_progress_t</code></strong></h3>
+<dl class="api-details">
+<div><dt>Fields</dt><dd><code>completed_bytes</code>, <code>total_bytes</code>, <code>percent</code></dd></div>
+<div><dt>Contract</dt><dd>Transfer progress snapshot; callback data is valid for the callback duration.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>cadb_task_info_t</code></strong></h3>
+<dl class="api-details">
+<div><dt>Fields</dt><dd><code>task_id</code>, <code>kind</code>, <code>state</code>, <code>result</code>, <code>stage</code>, <code>cleanup_result</code></dd></div>
+<div><dt>Contract</dt><dd>Cleanup status is reported independently from the primary task result.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>cadb_shell_v2_result_t</code></strong></h3>
+<dl class="api-details">
+<div><dt>Fields</dt><dd><code>exit_code</code>, <code>stdout_length</code>, <code>stderr_length</code>, <code>stdout_total_bytes</code>, <code>stderr_total_bytes</code>, <code>stdout_truncated</code>, <code>stderr_truncated</code></dd></div>
+<div><dt>Contract</dt><dd><code>exit_code=-1</code> means no exit record arrived; totals include drained bytes beyond caller capacity.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>cadb_packet_t</code></strong></h3>
+<dl class="api-details">
+<div><dt>Fields</dt><dd><code>command</code>, <code>arg0</code>, <code>arg1</code>, borrowed <code>payload</code>, <code>payload_length</code>, <code>checksum</code></dd></div>
+<div><dt>Contract</dt><dd>Packet header uses ADB's 24-byte little-endian framing. Decode sets payload to NULL.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>cadb_auth_provider_t</code>, <code>cadb_sign_fn</code>, <code>cadb_public_key_fn</code></strong></h3>
+<dl class="api-details">
+<div><dt>Fields</dt><dd>Opaque callback context, a signature callback receiving challenge/capacity and returning signature length, and a key callback returning encoded key bytes/length.</dd></div>
+<div><dt>Contract</dt><dd>Callbacks keep key storage and signing in the host; cadb never stores private keys. Callback return status is propagated.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>cadb_net_ops_t</code></strong></h3>
+<dl class="api-details">
+<div><dt>Fields</dt><dd><code>connect</code>, <code>send</code>, <code>receive</code>, <code>close</code>, optional <code>start_tls</code></dd></div>
+<div><dt>Contract</dt><dd>Partial I/O is allowed; every callback honors timeout/cancel. The TLS hook upgrades in place and validates the peer.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>cadb_net_config_t</code></strong></h3>
+<dl class="api-details">
+<div><dt>Fields</dt><dd><code>ops</code>, <code>context</code>, <code>default_timeout_ms</code></dd></div>
+<div><dt>Contract</dt><dd>Custom vtable/context are borrowed and must outlive the network object.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>cadb_config_t</code></strong></h3>
+<dl class="api-details">
+<div><dt>Fields</dt><dd><code>net</code>, <code>socket_handle</code>, protocol/payload limits, timeouts, <code>banner</code>, <code>auth</code></dd></div>
+<div><dt>Contract</dt><dd>Network and socket are borrowed. Zero values select documented defaults.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>cadb_progress_fn</code>, <code>cadb_task_progress_fn</code>, <code>cadb_task_update_fn</code></strong></h3>
+<dl class="api-details">
+<div><dt>Fields</dt><dd>Progress callbacks receive byte counts (task progress also receives task ID); task update receives a stage/result snapshot.</dd></div>
+<div><dt>Contract</dt><dd>SYNC/task progress callbacks can cancel by returning non-OK; task update is observational and returns void.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>cadb_sync_config_t</code></strong></h3>
+<dl class="api-details">
+<div><dt>Fields</dt><dd><code>adb</code>, <code>chunk_size</code>, progress callback and context</dd></div>
+<div><dt>Contract</dt><dd>Chunk size defaults to 65536; callback errors abort the transfer.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>cadb_task_config_t</code></strong></h3>
+<dl class="api-details">
+<div><dt>Fields</dt><dd><code>adb</code>, <code>sync</code>, progress/update callbacks and context</dd></div>
+<div><dt>Contract</dt><dd>Dependencies are borrowed; task operations execute synchronously.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>cadb_install_apk_request_t</code></strong></h3>
+<dl class="api-details">
+<div><dt>Fields</dt><dd>local/remote paths, optional package, install output buffer, length and truncation outputs</dd></div>
+<div><dt>Contract</dt><dd>Strings are borrowed for the call; remote temp cleanup result is reported separately.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>cadb_device_found_fn</code></strong></h3>
+<dl class="api-details">
+<div><dt>Fields</dt><dd>Context plus a const pointer to one device-info record for the reachable endpoint.</dd></div>
+<div><dt>Contract</dt><dd>Callback error stops the scan and is returned.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>cadb_discovery_options_t</code></strong></h3>
+<dl class="api-details">
+<div><dt>Fields</dt><dd>IPv4 subnet prefix, host range, port, timeout</dd></div>
+<div><dt>Contract</dt><dd>Prefix is exactly three decimal octets; host range is 1–254.</dd></div>
+</dl>
+</article>
+</div>
+          <h3 class="subheading">Cancellation API</h3>
+          <div class="api-list">
+            <article class="api-entry"><p class="api-signature"><strong><code>cadb_err_t cadb_cancel_create(cadb_cancel_t **out_cancel)</code></strong></p><p>Creates an opaque, thread-safe cancellation token backed by C11 atomics.</p><dl class="api-details"><div><dt>Parameter</dt><dd><code>out_cancel</code>: receives the new token on success.</dd></div><div><dt>Return</dt><dd><code>CADB_OK</code> or an error code.</dd></div></dl></article>
+            <article class="api-entry"><p class="api-signature"><strong><code>void cadb_cancel_trigger(cadb_cancel_t *cancel)</code></strong></p><p>Requests cancellation. Blocking operations poll this token.</p><dl class="api-details"><div><dt>Parameter</dt><dd><code>cancel</code>: token to trigger.</dd></div><div><dt>Return</dt><dd>None.</dd></div></dl></article>
+            <article class="api-entry"><p class="api-signature"><strong><code>void cadb_cancel_reset(cadb_cancel_t *cancel)</code></strong></p><p>Clears a cancellation request so the token can be reused.</p><dl class="api-details"><div><dt>Parameter</dt><dd><code>cancel</code>: token to reset.</dd></div><div><dt>Return</dt><dd>None.</dd></div></dl></article>
+            <article class="api-entry"><p class="api-signature"><strong><code>bool cadb_cancel_is_triggered(const cadb_cancel_t *cancel)</code></strong></p><p>Checks whether cancellation has been requested.</p><dl class="api-details"><div><dt>Parameter</dt><dd><code>cancel</code>: token to inspect.</dd></div><div><dt>Return</dt><dd><code>true</code> when triggered; otherwise <code>false</code>.</dd></div></dl></article>
+            <article class="api-entry"><p class="api-signature"><strong><code>void cadb_cancel_destroy(cadb_cancel_t *cancel)</code></strong></p><p>Releases the cancellation token.</p><dl class="api-details"><div><dt>Parameter</dt><dd><code>cancel</code>: token to destroy.</dd></div><div><dt>Return</dt><dd>None.</dd></div></dl></article>
+          </div>
+          <p>Pass <code>NULL</code> to a cancellable operation to disable cancellation. Keep the token alive until every operation using it has returned.</p>
+        </section>
+
+        <section class="guide-section" id="network" aria-labelledby="network-title">
+          <p class="eyebrow">03 / NETWORK</p><h2 id="network-title">Transport handles and callback contracts</h2>
+          <p>Declared in <code>net.h</code>. A network object provides connect/send/receive/close and an optional in-place TLS upgrade. The built-in POSIX backend can be selected with <code>ops = NULL</code> when compiled in.</p>
+          <h3 class="subheading">Functions</h3>
+          <div class="api-list">
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_net_create(const cadb_net_config_t *config, cadb_net_t **out_net)</code></strong></p>
+<dl class="api-details">
+<div><dt>Purpose and contract</dt><dd>Creates backend state. On failure, output is NULL. A zero default timeout selects 10000 ms.</dd></div>
+<div><dt>Return</dt><dd><code>CADB_OK</code>, invalid argument, memory, or not supported.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>void cadb_net_destroy(cadb_net_t *net)</code></strong></p>
+<dl class="api-details">
+<div><dt>Purpose and contract</dt><dd>Releases the network object; it does not close outstanding socket handles.</dd></div>
+<div><dt>Return</dt><dd><code>void</code></dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_net_connect(cadb_net_t *net, const cadb_endpoint_t *endpoint, uint32_t timeout_ms, const cadb_cancel_t *cancel, cadb_socket_t *out_handle)</code></strong></p>
+<dl class="api-details">
+<div><dt>Purpose and contract</dt><dd>Opens a connection. Successful handles belong to the caller. Per-call timeout 0 selects the configured default.</dd></div>
+<div><dt>Return</dt><dd><code>cadb_err_t</code></dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_net_send_all(cadb_net_t *net, cadb_socket_t handle, const uint8_t *data, size_t length, uint32_t timeout_ms, const cadb_cancel_t *cancel)</code></strong></p>
+<dl class="api-details">
+<div><dt>Purpose and contract</dt><dd>Loops across partial callback writes until all bytes are sent.</dd></div>
+<div><dt>Return</dt><dd><code>cadb_err_t</code></dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_net_receive_exact(cadb_net_t *net, cadb_socket_t handle, uint8_t *buffer, size_t length, uint32_t timeout_ms, const cadb_cancel_t *cancel)</code></strong></p>
+<dl class="api-details">
+<div><dt>Purpose and contract</dt><dd>Loops until the requested byte count is received.</dd></div>
+<div><dt>Return</dt><dd><code>cadb_err_t</code></dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>void cadb_net_close(cadb_net_t *net, cadb_socket_t handle)</code></strong></p>
+<dl class="api-details">
+<div><dt>Purpose and contract</dt><dd>Closes a caller-owned handle through the configured backend.</dd></div>
+<div><dt>Return</dt><dd><code>void</code></dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_net_start_tls(cadb_net_t *net, cadb_socket_t handle, uint32_t timeout_ms, const cadb_cancel_t *cancel)</code></strong></p>
+<dl class="api-details">
+<div><dt>Purpose and contract</dt><dd>Invokes the optional TLS hook on an existing socket. TLS handshake and peer validation are the backend's responsibility.</dd></div>
+<div><dt>Return</dt><dd><code>CADB_ERR_NOT_SUPPORTED</code> if no hook exists.</dd></div>
+</dl>
+</article>
+</div>
+          <p>Custom <code>cadb_net_ops_t</code> requires connect, send, receive, and close callbacks. Each must honor timeout and cancellation; send/receive may make partial progress, but zero progress with <code>CADB_OK</code> is treated as I/O failure. Serialize operations on each socket handle.</p>
+        </section>
+
+        <section class="guide-section" id="adb" aria-labelledby="adb-title">
+          <p class="eyebrow">04 / ADB SESSION</p><h2 id="adb-title">Protocol constants, authentication, streams</h2>
+          <p>Declared in <code>adb.h</code>. <code>cadb_t</code> and <code>cadb_stream_t</code> are opaque. A session borrows its network object and socket handle; it permits one handshake attempt and one active service stream at a time.</p>
+          <h3 class="subheading">ADB macros and enums</h3>
+          <div class="api-list">
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>CADB_HEADER_SIZE</code></strong></h3>
+<dl class="api-details">
+<div><dt>Value / meaning</dt><dd>24 bytes per ADB packet header.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>CADB_MAX_PAYLOAD</code></strong></h3>
+<dl class="api-details">
+<div><dt>Value / meaning</dt><dd>1 MiB default packet payload cap.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>CADB_DEFAULT_PORT</code></strong></h3>
+<dl class="api-details">
+<div><dt>Value / meaning</dt><dd>5555.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>CADB_PROTOCOL_MIN_VERSION</code>, <code>CADB_PROTOCOL_VERSION</code></strong></h3>
+<dl class="api-details">
+<div><dt>Value / meaning</dt><dd>Minimum <code>0x01000000</code>; default <code>0x01000001</code>.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>CADB_STLS_VERSION</code></strong></h3>
+<dl class="api-details">
+<div><dt>Value / meaning</dt><dd>ADB STLS protocol version constant.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>CADB_MAX_AUTH_ROUNDS</code></strong></h3>
+<dl class="api-details">
+<div><dt>Value / meaning</dt><dd>2: one signature challenge and one public-key challenge.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>cadb_cmd_t</code></strong></h3>
+<dl class="api-details">
+<div><dt>Value / meaning</dt><dd><code>CNXN=0x4e584e43</code>, <code>AUTH=0x48545541</code>, <code>OPEN=0x4e45504f</code>, <code>OKAY=0x59414b4f</code>, <code>CLSE=0x45534c43</code>, <code>WRTE=0x45545257</code>, <code>STLS=0x534c5453</code>.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>cadb_auth_type_t</code></strong></h3>
+<dl class="api-details">
+<div><dt>Value / meaning</dt><dd><code>AUTH_TOKEN=1</code>, <code>AUTH_SIGNATURE=2</code>, <code>AUTH_RSAPUBLICKEY=3</code>.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>CADB_AUTH_TOKEN_SIZE</code></strong></h3>
+<dl class="api-details">
+<div><dt>Value / meaning</dt><dd>20-byte challenge digest.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>CADB_SHELL_V2_*</code></strong></h3>
+<dl class="api-details">
+<div><dt>Value / meaning</dt><dd>Subpacket IDs: stdin 0, stdout 1, stderr 2, exit 3.</dd></div>
+</dl>
+</article>
+</div>
+          <h3 class="subheading">Session and packet functions</h3>
+          <div class="api-list">
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_create(const cadb_config_t *config, cadb_t **out_adb)</code></strong></p>
+<dl class="api-details">
+<div><dt>Contract</dt><dd>Creates a session using borrowed network/socket. Zero protocol, payload, timeout, and auth timeout select defaults.</dd></div>
+<div><dt>Return / output</dt><dd>Error code; output handle on success.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>void cadb_destroy(cadb_t *adb)</code></strong></p>
+<dl class="api-details">
+<div><dt>Contract</dt><dd>Destroys session state, but not the borrowed socket or network object.</dd></div>
+<div><dt>Return / output</dt><dd><code>void</code></dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_connect(cadb_t *adb, const cadb_cancel_t *cancel)</code></strong></p>
+<dl class="api-details">
+<div><dt>Contract</dt><dd>Negotiates CNXN and optional AUTH. On any failed or cancelled handshake, discard session and socket and start fresh.</dd></div>
+<div><dt>Return / output</dt><dd>Error code; one handshake attempt per session.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>bool cadb_is_connected(const cadb_t *adb)</code></strong></p>
+<p class="api-signature"><strong><code>uint32_t cadb_get_max_payload(const cadb_t *adb)</code></strong></p>
+<p class="api-signature"><strong><code>const char *cadb_get_peer_banner(const cadb_t *adb)</code></strong></p>
+<dl class="api-details">
+<div><dt>Contract</dt><dd>Read connection status, negotiated payload cap, and peer banner.</dd></div>
+<div><dt>Return / output</dt><dd>Bool, uint32, and borrowed string (or NULL).</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_encode_header(const cadb_packet_t *packet, uint8_t header[CADB_HEADER_SIZE])</code></strong></p>
+<p class="api-signature"><strong><code>cadb_err_t cadb_decode_header(const uint8_t header[CADB_HEADER_SIZE], cadb_packet_t *out_packet)</code></strong></p>
+<dl class="api-details">
+<div><dt>Contract</dt><dd>Encode/decode 24-byte little-endian frames. Decode checks magic and payload bounds; it does not allocate a payload.</dd></div>
+<div><dt>Return / output</dt><dd>Error code; decoded payload is NULL.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_validate_payload(const cadb_packet_t *packet, const uint8_t *payload, size_t length)</code></strong></p>
+<dl class="api-details">
+<div><dt>Contract</dt><dd>Checks packet payload length/checksum constraints.</dd></div>
+<div><dt>Return / output</dt><dd>Error code.</dd></div>
+</dl>
+</article>
+</div>
+          <h3 class="subheading">Streams and command execution</h3>
+          <div class="api-list">
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_open_stream(cadb_t *adb, const char *service, const cadb_cancel_t *cancel, cadb_stream_t **out_stream)</code></strong></p>
+<dl class="api-details">
+<div><dt>Contract</dt><dd>Opens an ADB service such as <code>shell:...</code> or <code>sync:</code>. Close it before another stream or session destruction.</dd></div>
+<div><dt>Return / output</dt><dd><code>CADB_ERR_BUSY</code> when a stream is already active.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_stream_write(cadb_stream_t *stream, const uint8_t *data, size_t length, const cadb_cancel_t *cancel)</code></strong></p>
+<dl class="api-details">
+<div><dt>Contract</dt><dd>Writes bytes to the active service.</dd></div>
+<div><dt>Return / output</dt><dd>Error code.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_stream_read(cadb_stream_t *stream, uint8_t *buffer, size_t capacity, size_t *out_read, const cadb_cancel_t *cancel)</code></strong></p>
+<dl class="api-details">
+<div><dt>Contract</dt><dd>Reads bytes. Capacity 0 is a no-op; zero bytes with nonzero capacity signals peer closure.</dd></div>
+<div><dt>Return / output</dt><dd>Error code and byte count.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>void cadb_stream_close(cadb_stream_t *stream)</code></strong></p>
+<dl class="api-details">
+<div><dt>Contract</dt><dd>Closes and releases the active stream.</dd></div>
+<div><dt>Return / output</dt><dd><code>void</code></dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_exec(cadb_t *adb, const char *service, uint8_t *response, size_t capacity, size_t *out_length, const cadb_cancel_t *cancel)</code></strong></p>
+<dl class="api-details">
+<div><dt>Contract</dt><dd>Opens a service, drains all output, copies up to capacity, then closes the stream. A NULL buffer with zero capacity discards output.</dd></div>
+<div><dt>Return / output</dt><dd>Error code and copied byte count.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_exec_shell_v2(cadb_t *adb, const char *command, uint8_t *stdout_buf, size_t stdout_capacity, uint8_t *stderr_buf, size_t stderr_capacity, cadb_shell_v2_result_t *out_result, const cadb_cancel_t *cancel)</code></strong></p>
+<dl class="api-details">
+<div><dt>Contract</dt><dd>Runs Shell v2 and drains excess output. Output buffers may be NULL when capacity is zero.</dd></div>
+<div><dt>Return / output</dt><dd>CADB_OK means protocol success; inspect <code>result-&gt;exit_code</code> for command success. Truncation and total byte counts are returned separately.</dd></div>
+</dl>
+</article>
+</div>
+          <p>AUTH signing callback receives the 20-byte SHA-1 challenge and must sign it directly as RSA PKCS#1 v1.5 DigestInfo(SHA-1), without hashing it again. Public-key callback returns the ADB-encoded key without a NUL terminator; cadb appends one. Private-key storage remains with the caller.</p>
+        </section>
+
+        <section class="guide-section" id="sync" aria-labelledby="sync-title">
+          <p class="eyebrow">05 / FILE TRANSFER</p><h2 id="sync-title">SYNC push and remote cleanup</h2>
+          <p>Declared in <code>sync.h</code>. The current API supports file push and remote removal. <code>CADB_SYNC_MAX_CHUNK_SIZE</code> is 65536 bytes.</p>
+          <div class="api-list">
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_sync_create(const cadb_sync_config_t *config, cadb_sync_t **out_sync)</code></strong></p>
+<dl class="api-details">
+<div><dt>Contract and return values</dt><dd>Creates a SYNC client around a borrowed ADB session. Chunk size 0 selects the 65536-byte maximum; valid explicit range is 1–65536.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>void cadb_sync_destroy(cadb_sync_t *sync)</code></strong></p>
+<dl class="api-details">
+<div><dt>Contract and return values</dt><dd>Releases the SYNC object; it does not destroy the borrowed ADB session.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_sync_push_file(cadb_sync_t *sync, const char *local_path, const char *remote_path, uint32_t mode, const cadb_cancel_t *cancel)</code></strong></p>
+<dl class="api-details">
+<div><dt>Contract and return values</dt><dd>Pushes a file and reports progress. On failure/cancellation, best-effort remote cleanup runs; original transfer error takes precedence.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_sync_remove_remote(cadb_sync_t *sync, const char *remote_path, const cadb_cancel_t *cancel)</code></strong></p>
+<dl class="api-details">
+<div><dt>Contract and return values</dt><dd>Removes a remote path using Shell v2; nonzero remote exit returns <code>CADB_ERR_COMMAND_FAILED</code>.</dd></div>
+</dl>
+</article>
+</div>
+          <p>Remote paths must be absolute, use the documented safe ASCII character set, and contain no empty, <code>.</code>, or <code>..</code> segments. Returning a non-<code>CADB_OK</code> progress callback status aborts the transfer and propagates that status.</p>
+        </section>
+
+        <section class="guide-section" id="tasks" aria-labelledby="tasks-title">
+          <p class="eyebrow">06 / TASKS</p><h2 id="tasks-title">Synchronous device operations</h2>
+          <p>Declared in <code>task.h</code>. A task runner borrows ADB/SYNC objects and performs each operation synchronously while polling the optional cancellation token.</p>
+          <div class="api-list">
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_task_runner_create(const cadb_task_config_t *config, cadb_task_runner_t **out_runner)</code></strong></p>
+<p class="api-signature"><strong><code>void cadb_task_runner_destroy(cadb_task_runner_t *runner)</code></strong></p>
+<dl class="api-details">
+<div><dt>Purpose</dt><dd>Create/release the task coordinator.</dd></div>
+<div><dt>Output / special result</dt><dd>Runner borrows configured sessions and callback context.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_task_install_apk( cadb_task_runner_t *runner, const cadb_install_apk_request_t *request, const cadb_cancel_t *cancel, cadb_task_info_t *out_task)</code></strong></p>
+<dl class="api-details">
+<div><dt>Purpose</dt><dd>Pushes the APK, invokes installation, then attempts remote temp-file cleanup.</dd></div>
+<div><dt>Output / special result</dt><dd>Task ID/stage/result; cleanup error is separate in <code>cleanup_result</code>; install output can be truncated.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_task_query_device(cadb_task_runner_t *runner, const cadb_cancel_t *cancel, cadb_device_info_t *out_device)</code></strong></p>
+<dl class="api-details">
+<div><dt>Purpose</dt><dd>Reads device properties.</dd></div>
+<div><dt>Output / special result</dt><dd>Fills <code>cadb_device_info_t</code>.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_task_send_key(cadb_task_runner_t *runner, uint32_t key_code, const cadb_cancel_t *cancel, cadb_task_info_t *out_task)</code></strong></p>
+<dl class="api-details">
+<div><dt>Purpose</dt><dd>Sends a key event.</dd></div>
+<div><dt>Output / special result</dt><dd>Task record.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_task_send_text(cadb_task_runner_t *runner, const char *utf8_text, const cadb_cancel_t *cancel, cadb_task_info_t *out_task)</code></strong></p>
+<dl class="api-details">
+<div><dt>Purpose</dt><dd>Sends UTF-8 text.</dd></div>
+<div><dt>Output / special result</dt><dd>Task record.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_task_exec_command(cadb_task_runner_t *runner, const char *command, const cadb_cancel_t *cancel, cadb_task_info_t *out_task)</code></strong></p>
+<dl class="api-details">
+<div><dt>Purpose</dt><dd>Runs a remote command.</dd></div>
+<div><dt>Output / special result</dt><dd>Task result distinguishes library errors from command outcome.</dd></div>
+</dl>
+</article>
+</div>
+          <p>The progress callback runs synchronously during APK transfer; a non-OK status cancels and propagates. The update callback observes transfer/install/cleanup/final stages and cannot alter execution. Never block the callback waiting on work that needs the current task thread.</p>
+        </section>
+
+        <section class="guide-section" id="discovery" aria-labelledby="discovery-title">
+          <p class="eyebrow">07 / DISCOVERY</p><h2 id="discovery-title">IPv4 subnet probing</h2>
+          <p>Declared in <code>discovery.h</code>. The prefix must contain exactly three decimal IPv4 octets (for example <code>192.168.1</code>); leading zeroes are rejected. Host bounds are 1–254 with <code>last_host &gt;= first_host</code>.</p>
+          <div class="api-list"><article class="api-entry">
+            <p class="api-signature"><strong><code>cadb_err_t cadb_discover_ipv4_range(cadb_net_t *net, const cadb_discovery_options_t *options, cadb_device_found_fn callback, void *context, const cadb_cancel_t *cancel)</code></strong></p>
+            <p>Probes each generated host once on the configured port and calls <code>callback</code> for each reachable endpoint. A successful TCP connection only proves that the port is open; it does not identify an Android device or authenticate ADB.</p>
+            <dl class="api-details"><div><dt>Parameters</dt><dd><code>net</code>, <code>options</code>, and <code>callback</code> configure the scan; <code>context</code> is passed to the callback; <code>cancel</code> is optional.</dd></div><div><dt>Return</dt><dd><code>CADB_OK</code> or a timeout, cancellation, transport, invalid-argument, or callback error. A non-OK callback status stops the scan and is returned.</dd></div></dl>
+          </article></div>
+        </section>
+
+        <section class="guide-section guide-last" id="compatibility" aria-labelledby="compatibility-title">
+          <p class="eyebrow">08 / COMPATIBILITY</p><h2 id="compatibility-title">Version compatibility and capability limits</h2>
+          <ul class="detail-list">
+            <li><strong>Pin the source.</strong> Before 1.0, source and binary compatibility are not guaranteed. Depend on a release tag or full commit SHA, not a moving branch.</li>
+            <li><strong>Match the transport to the platform.</strong> The built-in backend is POSIX TCP and accepts numeric IPv4/IPv6 addresses. Windows or custom TLS verification policy requires caller-provided <code>cadb_net_ops_t</code>.</li>
+            <li><strong>Provide TLS where required.</strong> The library exposes an optional TLS-upgrade callback but does not bundle a TLS implementation or pairing flow.</li>
+            <li><strong>Observe current feature boundaries.</strong> SYNC supports push/remove only; host-side adb server, USB transport, SYNC pull/stat/list, and built-in Windows sockets have no public entry point in this version.</li>
+            <li><strong>Keep operations serialized.</strong> A session supports one active stream and must not be used concurrently. Only its cancellation token is designed to be shared across threads.</li>
+            <li><strong>Preserve MIT notices.</strong> Closed-source redistribution is allowed when the cadb copyright and permission notice are included.</li>
+          </ul>
+          <p>For a runnable setup, continue to <a href="quick-start.html">Quick Start</a>. For authentication and host-language examples, see <a href="samples.html#authenticated-cli">Samples</a>.</p>
+        </section>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer"><div class="container footer-main">
+    <a class="brand footer-brand" href="index.html" aria-label="cadb home"><img class="brand-logo" src="branding/cadb-logo-dark.svg" alt=""></a>
+    <p>A small C11 ADB client library. Built for direct device connections.</p>
+    <nav class="footer-nav" aria-label="Footer navigation"><a href="https://github.com/weenas/cadb/blob/main/LICENSE">MIT License</a><a href="quick-start.html">Quick Start</a><a href="samples.html#authenticated-cli">Samples</a><a href="https://github.com/weenas/cadb/issues">Issues</a><a href="https://github.com/weenas/cadb">GitHub <span aria-hidden="true">↗</span></a></nav>
+  </div><div class="container footer-bottom"><span>© cadb contributors</span><span>Pure C11 <span aria-hidden="true">·</span> MIT <span aria-hidden="true">·</span> v0.2.1</span></div></footer>
+</body>
+</html>

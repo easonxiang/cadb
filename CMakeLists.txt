@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 
 project(cadb
-    VERSION 0.1.0
+    VERSION 0.2.0
     DESCRIPTION "Lightweight C11 client library for talking directly to adbd over TCP"
     LANGUAGES C
 )
@@ -17,6 +17,17 @@ option(CADB_BUILD_TESTS "Build cadb unit tests" ${CADB_IS_TOP_LEVEL})
 option(CADB_BUILD_EXAMPLES "Build cadb example programs" ${CADB_IS_TOP_LEVEL})
 option(CADB_ENABLE_INSTALL "Generate install and package config rules" ${CADB_IS_TOP_LEVEL})
 option(CADB_STRICT_WARNINGS "Enable strict compiler warnings" ${CADB_IS_TOP_LEVEL})
+option(CADB_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+
+if(CADB_ENABLE_SANITIZERS)
+    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang|AppleClang" AND NOT MSVC)
+        add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+        add_link_options(-fsanitize=address,undefined)
+    else()
+        message(FATAL_ERROR
+            "CADB_ENABLE_SANITIZERS requires GCC or Clang using a non-MSVC driver")
+    endif()
+endif()
 
 if(WIN32)
     option(CADB_WITH_POSIX_NET "Enable built-in POSIX TCP backend" OFF)

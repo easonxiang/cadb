@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1016">
+  <link rel="icon" href="branding/favicon.svg" type="image/svg+xml">
+  <link rel="alternate icon" href="branding/favicon.ico" sizes="any">
+  <meta name="description" content="cadb is a lightweight, dependency-free C11 client library for connecting directly to Android adbd over TCP.">
+  <link rel="canonical" href="https://cadb.weenas.com/">
+  <link rel="describedby" href="https://cadb.weenas.com/llms.txt">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="cadb">
+  <meta property="og:title" content="cadb — ADB, directly in your app">
+  <meta property="og:description" content="cadb is a lightweight, dependency-free C11 client library for connecting directly to Android adbd over TCP.">
+  <meta property="og:url" content="https://cadb.weenas.com/">
+  <meta property="og:image" content="https://cadb.weenas.com/branding/cadb-logo-dark-512.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="512">
+  <meta property="og:image:height" content="512">
+  <meta property="og:image:alt" content="cadb C11 ADB client library logo">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://cadb.weenas.com/branding/cadb-logo-dark-512.png">
+
+  <title>cadb — ADB, directly in your app</title>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": "https://cadb.weenas.com/#website",
+        "url": "https://cadb.weenas.com/",
+        "name": "cadb",
+        "inLanguage": "en"
+      },
+      {
+        "@type": "SoftwareSourceCode",
+        "@id": "https://cadb.weenas.com/#software",
+        "name": "cadb",
+        "url": "https://cadb.weenas.com/",
+        "description": "A lightweight, dependency-free C11 ADB client library that connects directly to Android adbd over TCP.",
+        "codeRepository": "https://github.com/weenas/cadb",
+        "programmingLanguage": "C11",
+        "license": "https://github.com/weenas/cadb/blob/main/LICENSE",
+        "keywords": ["Android Debug Bridge", "ADB client", "C11", "TCP", "C ABI"]
+      }
+    ]
+  }
+  </script>
+  <link rel="stylesheet" href="styles.css?v=api-table-wrap-1">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="cadb home">
+        <img class="brand-logo" src="branding/cadb-logo-dark.svg" alt="">
+        <span class="brand-name">cadb</span>
+      </a>
+      <nav class="main-nav" aria-label="Main navigation">
+        <a href="quick-start.html">Quick Start</a>
+        <a href="samples.html#authenticated-cli">Samples</a>
+        <a href="api.html#overview">API</a>
+        <a href="#architecture">Architecture</a>
+        <a href="#comparison">Comparison</a>
+        <a href="#scope">Scope</a>
+        <a href="#ecosystem">Ecosystem</a>
+        <a class="nav-github" href="https://github.com/weenas/cadb" target="_blank" rel="noreferrer">GitHub <span aria-hidden="true">↗</span></a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero section-shell" id="top" aria-labelledby="hero-title">
+      <div class="hero-grid container">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="status-dot" aria-hidden="true"></span> A small native core for a direct connection</p>
+          <h1 id="hero-title">cadb<span class="accent">.</span></h1>
+          <p class="hero-lede">Lightweight C11 client library for talking directly to <code>adbd</code> over TCP.</p>
+          <ul class="badge-list" aria-label="Project highlights">
+            <li>Pure C11</li>
+            <li>Zero adb server</li>
+            <li>CMake</li>
+            <li>MIT License</li>
+          </ul>
+          <div class="hero-actions">
+            <a class="button button-primary" href="quick-start.html">Get Started <span aria-hidden="true">↗</span></a>
+            <a class="button button-secondary" href="https://github.com/weenas/cadb" target="_blank" rel="noreferrer">View on GitHub <span aria-hidden="true">↗</span></a>
+          </div>
+          <p class="hero-footnote">Current release <a href="https://github.com/weenas/cadb/tree/v0.2.1">v0.2.1</a> <span aria-hidden="true">/</span> C ABI <span aria-hidden="true">/</span> No runtime dependency</p>
+        </div>
+
+        <div class="hero-console" aria-label="Connection overview">
+          <div class="console-bar">
+            <span class="console-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span>connection.c</span>
+            <span class="console-state">READY</span>
+          </div>
+          <div class="console-body">
+            <div class="console-line"><span class="line-no">01</span><span class="line-content"><span class="code-muted">cadb_net_create</span><span class="code-punct">(</span><span class="code-cyan">&amp;net</span><span class="code-punct">);</span></span></div>
+            <div class="console-line"><span class="line-no">02</span><span class="line-content"><span class="code-muted">cadb_net_connect</span><span class="code-punct">(</span><span class="code-cyan">net</span><span class="code-punct">, </span><span class="code-amber">&amp;device</span><span class="code-punct">);</span></span></div>
+            <div class="console-line"><span class="line-no">03</span><span class="line-content"><span class="code-muted">cadb_connect</span><span class="code-punct">(</span><span class="code-cyan">session</span><span class="code-punct">);</span></span></div>
+            <div class="console-line"><span class="line-no">04</span><span class="line-content"><span class="code-muted">cadb_exec_shell_v2</span><span class="code-punct">(</span><span class="code-cyan">session</span><span class="code-punct">, ...);</span></span></div>
+            <div class="console-divider"></div>
+            <div class="console-result"><span class="result-arrow" aria-hidden="true">→</span><span>TCP session established</span><span class="result-ms">adbd :5555</span></div>
+          </div>
+          <div class="console-footer"><span>transport: POSIX / custom</span><span>timeout: caller controlled</span></div>
+        </div>
+      </div>
+      <div class="hero-gridline" aria-hidden="true"></div>
+    </section>
+
+    <section class="section container" id="architecture" aria-labelledby="architecture-title">
+      <div class="section-heading">
+        <p class="eyebrow">01 / Architecture</p>
+        <h2 id="architecture-title">Keep the connection in process.</h2>
+        <p>Use the same ADB protocol, with a smaller deployment path: your program links cadb and opens a TCP connection to the device.</p>
+      </div>
+
+      <div class="architecture-grid">
+        <article class="architecture-panel architecture-muted">
+          <div class="panel-heading"><span class="panel-index">A</span><h3>Without cadb</h3><span class="panel-label">process boundary</span></div>
+          <div class="flow" aria-label="Your program connects through adb binary and adb server to the ADB device">
+            <div class="flow-node">Your<br>program</div><span class="flow-arrow" aria-hidden="true">→</span>
+            <div class="flow-node">adb<br>binary</div><span class="flow-arrow" aria-hidden="true">→</span>
+            <div class="flow-node">adb<br>server</div><span class="flow-arrow" aria-hidden="true">→</span>
+            <div class="flow-node flow-device">ADB<br>device</div>
+          </div>
+          <p class="panel-note">A command-line tool and a host-side service sit between your application and the device.</p>
+        </article>
+        <article class="architecture-panel architecture-primary">
+          <div class="panel-heading"><span class="panel-index">B</span><h3>With cadb</h3><span class="panel-label">direct TCP</span></div>
+          <div class="flow" aria-label="Your program with cadb connects over TCP directly to adbd on the device">
+            <div class="flow-node flow-app">Your program<br><span>+ cadb</span></div><span class="flow-arrow flow-arrow-accent" aria-hidden="true">→</span>
+            <div class="flow-node flow-transport">TCP<br><span>custom TLS</span></div><span class="flow-arrow flow-arrow-accent" aria-hidden="true">→</span>
+            <div class="flow-node flow-device">adbd<br><span>on device</span></div>
+          </div>
+          <p class="panel-note">One native library owns framing and ADB sessions; your app owns discovery, keys, and transport policy.</p>
+        </article>
+      </div>
+
+      <div class="benefits-grid">
+        <article class="benefit"><span class="benefit-number">01</span><h3>No adb binary or server</h3><p>Connect to <code>adbd</code> directly. No platform-tools install or always-on host daemon.</p></article>
+        <article class="benefit"><span class="benefit-number">02</span><h3>Small native surface</h3><p>Pure C11 and a C ABI make cadb straightforward to link from mobile, desktop, and embedded code.</p></article>
+        <article class="benefit"><span class="benefit-number">03</span><h3>MIT licensed</h3><p>Use the library in open or closed source applications while retaining its MIT notice.</p></article>
+      </div>
+    </section>
+
+    <section class="section container" id="comparison" aria-labelledby="comparison-title">
+      <div class="section-heading">
+        <p class="eyebrow">02 / Comparison</p>
+        <h2 id="comparison-title">Choose the layer you need.</h2>
+        <p>These projects solve related but different integration problems. The right fit depends on your host runtime and whether you need the ADB host server.</p>
+      </div>
+      <div class="table-wrap" role="region" aria-label="ADB client library comparison" tabindex="0">
+        <table>
+          <thead><tr><th scope="col">Project</th><th scope="col">Language / runtime</th><th scope="col">Host adb server</th><th scope="col">Native embed profile</th><th scope="col">License</th></tr></thead>
+          <tbody>
+            <tr class="table-highlight"><th scope="row"><a href="https://github.com/weenas/cadb">cadb <span aria-hidden="true">↗</span></a><span class="you-label">THIS PROJECT</span></th><td>C11 / native</td><td><span class="answer-no">No</span> — direct to <code>adbd</code></td><td>High — C ABI, no language runtime</td><td>MIT</td></tr>
+            <tr><th scope="row"><a href="https://github.com/mobile-dev-inc/dadb">dadb <span aria-hidden="true">↗</span></a></th><td>Kotlin / Java · JVM</td><td><span class="answer-no">No</span> — direct connection</td><td>High for JVM apps</td><td>Apache-2.0</td></tr>
+            <tr><th scope="row"><a href="https://github.com/zach-klippenstein/goadb">goadb <span aria-hidden="true">↗</span></a></th><td>Go runtime</td><td><span class="answer-yes">Yes</span> — host-server client</td><td>Medium — Go toolchain/runtime</td><td>Apache-2.0</td></tr>
+            <tr><th scope="row"><a href="https://github.com/Swind/pure-python-adb">pure-python-adb <span aria-hidden="true">↗</span></a></th><td>Python interpreter</td><td><span class="answer-yes">Yes</span> — host-server client</td><td>Low for native-only apps</td><td>MIT</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="table-note">Comparison reflects each project's documented connection model and primary runtime; embed profile is a practical, qualitative fit rather than a benchmark.</p>
+    </section>
+
+    <section class="section section-contrast" id="scope" aria-labelledby="scope-title">
+      <div class="container">
+        <div class="section-heading">
+          <p class="eyebrow">03 / Scope</p>
+          <h2 id="scope-title">Small core. Clear boundaries.</h2>
+          <p>cadb handles the ADB client session and leaves platform-specific policy where it belongs: in the host application.</p>
+        </div>
+        <div class="scope-grid">
+          <article class="scope-panel scope-in">
+            <div class="scope-heading"><span class="scope-symbol" aria-hidden="true">+</span><h3>Core scope</h3></div>
+            <ul>
+              <li>TCP connection to device <code>adbd</code></li>
+              <li>ADB framing, CNXN negotiation, and callback AUTH</li>
+              <li>Remote shell, including Shell v2 exit status</li>
+              <li>SYNC push and APK install tasks</li>
+              <li>Explicit error codes, timeout, and cancellation APIs</li>
+            </ul>
+          </article>
+          <article class="scope-panel scope-out">
+            <div class="scope-heading"><span class="scope-symbol" aria-hidden="true">−</span><h3>Explicit non-goals</h3></div>
+            <ul>
+              <li>No host-side <code>adb server</code> or daemon manager</li>
+              <li>No USB transport or bundled platform-tools</li>
+              <li>No built-in key store, RSA private key, or TLS policy</li>
+              <li>No mDNS discovery or wireless pairing UI</li>
+              <li>No heavy runtime or language-specific framework</li>
+            </ul>
+          </article>
+        </div>
+        <p class="scope-footnote">For wireless debugging, use your platform APIs for discovery, pairing, and key storage, then provide cadb's auth callbacks and TLS-capable transport.</p>
+      </div>
+    </section>
+
+    <section class="section container ecosystem-section" id="ecosystem" aria-labelledby="ecosystem-title">
+      <div class="section-heading">
+        <p class="eyebrow">04 / Ecosystem</p>
+        <h2 id="ecosystem-title">A native layer for real tools.</h2>
+        <p>Use cadb where a product needs device communication without shipping a separate host ADB service.</p>
+      </div>
+      <div class="ecosystem-grid">
+        <article class="ecosystem-item"><span class="eco-index">01</span><div><h3>Mobile &amp; TV companions</h3><p>Link the C core from Swift, Kotlin/JNI, or another native host.</p></div><span class="eco-tag">iOS / Android</span></article>
+        <article class="ecosystem-item"><span class="eco-index">02</span><div><h3>Device management tools</h3><p>Build focused installers, shell controls, and fleet utilities.</p></div><span class="eco-tag">Desktop</span></article>
+        <article class="ecosystem-item"><span class="eco-index">03</span><div><h3>Language bridges</h3><p>Start from the examples for Rust, Python, Flutter, and more.</p></div><span class="eco-tag">C ABI / FFI</span></article>
+      </div>
+      <div class="ecosystem-cta"><div><p class="eyebrow">Ready to connect?</p><h3>Start with the public C API.</h3></div><a class="button button-primary" href="api.html#overview">Read the API reference <span aria-hidden="true">→</span></a></div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-main">
+      <a class="brand footer-brand" href="#top" aria-label="cadb home"><img class="brand-logo" src="branding/cadb-logo-dark.svg" alt=""></a>
+      <p>A small C11 ADB client library. Built for direct device connections.</p>
+      <nav class="footer-nav" aria-label="Footer navigation">
+        <a href="https://github.com/weenas/cadb/blob/main/LICENSE">MIT License</a>
+        <a href="samples.html#authenticated-cli">Samples</a>
+        <a href="api.html#overview">API</a>
+        <a href="https://github.com/weenas/cadb/issues">Issues</a>
+        <a href="https://github.com/weenas/cadb">GitHub <span aria-hidden="true">↗</span></a>
+      </nav>
+    </div>
+    <div class="container footer-bottom"><span>© cadb contributors</span><span>Pure C11 <span aria-hidden="true">·</span> MIT <span aria-hidden="true">·</span> v0.2.1</span></div>
+  </footer>
+
+  <script>
+    // Copy controls appear only when JavaScript is available; the examples remain readable without it.
+    document.querySelectorAll("[data-copy]").forEach((button) => {
+      button.hidden = false;
+      button.addEventListener("click", async () => {
+        const code = document.getElementById(button.dataset.copy);
+        const status = button.closest(".code-panel").querySelector(".copy-status");
+        try {
+          await navigator.clipboard.writeText(code.innerText);
+          status.textContent = "Copied to clipboard.";
+          button.textContent = "Copied";
+          window.setTimeout(() => { button.textContent = "Copy"; }, 1600);
+        } catch {
+          status.textContent = "Copy unavailable here. Select the code and copy it manually.";
+        }
+      });
+    });
+  </script>
+</body>
+</html>

@@ -10,12 +10,15 @@ typedef struct auth_peer {
     uint8_t incoming[512];
     size_t incoming_length;
     size_t incoming_offset;
-    uint8_t token[20];
+    uint8_t token[CADB_AUTH_TOKEN_SIZE + 1u];
+    uint32_t token_length;
+    uint32_t token_arg1;
     unsigned signature_packets;
     unsigned public_key_packets;
     unsigned sign_calls;
     unsigned public_key_calls;
     cadb_cancel_t *cancel_after_send;
+    bool repeat_auth_token_after_public_key;
 } auth_peer_t;
 
 static void queue_packet(auth_peer_t *peer, uint32_t command, uint32_t arg0,
@@ -66,18 +69,23 @@ static cadb_err_t mock_send(void *context, cadb_socket_t handle,
         return CADB_OK;
     }
     if (packet.command == CADB_CMD_CNXN) {
-        queue_packet(peer, CADB_CMD_AUTH, CADB_AUTH_TOKEN, 0u, peer->token,
-                     (uint32_t)sizeof(peer->token));
+        queue_packet(peer, CADB_CMD_AUTH, CADB_AUTH_TOKEN, peer->token_arg1,
+                     peer->token, peer->token_length);
     } else if (packet.command == CADB_CMD_AUTH &&
                packet.arg0 == CADB_AUTH_SIGNATURE) {
         peer->signature_packets++;
-        queue_packet(peer, CADB_CMD_AUTH, CADB_AUTH_TOKEN, 0u, peer->token,
-                     (uint32_t)sizeof(peer->token));
+        queue_packet(peer, CADB_CMD_AUTH, CADB_AUTH_TOKEN, peer->token_arg1,
+                     peer->token, peer->token_length);
     } else if (packet.command == CADB_CMD_AUTH &&
                packet.arg0 == CADB_AUTH_RSAPUBLICKEY) {
         peer->public_key_packets++;
-        queue_packet(peer, CADB_CMD_CNXN, CADB_PROTOCOL_VERSION, 4096u, NULL,
-                     0u);
+        if (peer->repeat_auth_token_after_public_key) {
+            queue_packet(peer, CADB_CMD_AUTH, CADB_AUTH_TOKEN,
+                         peer->token_arg1, peer->token, peer->token_length);
+        } else {
+            queue_packet(peer, CADB_CMD_CNXN, CADB_PROTOCOL_VERSION, 4096u,
+                         NULL, 0u);
+        }
     }
     return CADB_OK;
 }
@@ -117,8 +125,8 @@ static cadb_err_t sign_token(void *context, const uint8_t *challenge,
                              size_t signature_capacity, size_t *out_length)
 {
     auth_peer_t *peer = context;
-    assert(challenge_length == sizeof(peer->token));
-    assert(memcmp(challenge, peer->token, sizeof(peer->token)) == 0);
+    assert(challenge_length == CADB_AUTH_TOKEN_SIZE);
+    assert(memcmp(challenge, peer->token, CADB_AUTH_TOKEN_SIZE) == 0);
     assert(signature_capacity >= 3u);
     signature[0] = 0xaa;
     signature[1] = 0x55;
@@ -140,6 +148,46 @@ static cadb_err_t get_public_key(void *context, uint8_t *public_key,
     return CADB_OK;
 }
 
+static void test_invalid_token_lengths_are_rejected(void)
+{
+    static const struct {
+        uint32_t length;
+        uint32_t arg1;
+    } invalid_challenges[] = {{CADB_AUTH_TOKEN_SIZE - 1u, 0u},
+                              {CADB_AUTH_TOKEN_SIZE + 1u, 0u},
+                              {CADB_AUTH_TOKEN_SIZE, 1u}};
+    size_t i;
+
+    for (i = 0u;
+         i < sizeof(invalid_challenges) / sizeof(invalid_challenges[0]); ++i) {
+        auth_peer_t peer = {0};
+        cadb_net_ops_t ops = {mock_connect, mock_send, mock_receive, mock_close,
+                              NULL};
+        cadb_net_config_t net_config = {&ops, &peer, 1000u};
+        cadb_endpoint_t endpoint = {{0}, 5555u};
+        cadb_config_t adb_config = {0};
+        cadb_net_t *net = NULL;
+        cadb_t *adb = NULL;
+
+        peer.token_length = invalid_challenges[i].length;
+        peer.token_arg1 = invalid_challenges[i].arg1;
+        assert(cadb_net_create(&net_config, &net) == CADB_OK);
+        assert(cadb_net_connect(net, &endpoint, 1000u, NULL,
+                                &adb_config.socket_handle) == CADB_OK);
+        adb_config.net = net;
+        adb_config.auth.context = &peer;
+        adb_config.auth.sign = sign_token;
+        adb_config.auth.get_public_key = get_public_key;
+        assert(cadb_create(&adb_config, &adb) == CADB_OK);
+        assert(cadb_connect(adb, NULL) == CADB_ERR_PROTOCOL);
+        assert(peer.sign_calls == 0u && peer.public_key_calls == 0u);
+
+        cadb_destroy(adb);
+        cadb_net_close(net, adb_config.socket_handle);
+        cadb_net_destroy(net);
+    }
+}
+
 static void test_cancel_during_handshake(void)
 {
     auth_peer_t peer = {0};
@@ -153,20 +201,57 @@ static void test_cancel_during_handshake(void)
     cadb_t *adb = NULL;
 
     assert(cadb_cancel_create(&cancel) == CADB_OK);
-    peer.cancel_after_send = cancel;
 
     assert(cadb_net_create(&net_config, &net) == CADB_OK);
     assert(cadb_net_connect(net, &endpoint, 1000u, NULL,
                             &adb_config.socket_handle) == CADB_OK);
     adb_config.net = net;
     assert(cadb_create(&adb_config, &adb) == CADB_OK);
+    cadb_cancel_trigger(cancel);
+    assert(cadb_connect(adb, cancel) == CADB_ERR_CANCELLED);
+    cadb_cancel_reset(cancel);
+    peer.cancel_after_send = cancel;
     assert(cadb_connect(adb, cancel) == CADB_ERR_CANCELLED);
     assert(peer.incoming_length == 0u && peer.incoming_offset == 0u);
+    cadb_cancel_reset(cancel);
+    assert(cadb_connect(adb, cancel) == CADB_ERR_BUSY);
 
     cadb_destroy(adb);
     cadb_net_close(net, adb_config.socket_handle);
     cadb_net_destroy(net);
     cadb_cancel_destroy(cancel);
+}
+
+static void test_auth_round_limit(void)
+{
+    auth_peer_t peer = {0};
+    cadb_net_ops_t ops = {mock_connect, mock_send, mock_receive, mock_close,
+                          NULL};
+    cadb_net_config_t net_config = {&ops, &peer, 1000u};
+    cadb_endpoint_t endpoint = {{0}, 5555u};
+    cadb_config_t adb_config = {0};
+    cadb_net_t *net = NULL;
+    cadb_t *adb = NULL;
+
+    memset(peer.token, 0x3c, sizeof(peer.token));
+    peer.token_length = CADB_AUTH_TOKEN_SIZE;
+    peer.repeat_auth_token_after_public_key = true;
+    assert(cadb_net_create(&net_config, &net) == CADB_OK);
+    assert(cadb_net_connect(net, &endpoint, 1000u, NULL,
+                            &adb_config.socket_handle) == CADB_OK);
+    adb_config.net = net;
+    adb_config.auth.context = &peer;
+    adb_config.auth.sign = sign_token;
+    adb_config.auth.get_public_key = get_public_key;
+    assert(cadb_create(&adb_config, &adb) == CADB_OK);
+    assert(cadb_connect(adb, NULL) == CADB_ERR_AUTH);
+    assert(!cadb_is_connected(adb));
+    assert(peer.sign_calls == 1u && peer.signature_packets == 1u);
+    assert(peer.public_key_calls == 1u && peer.public_key_packets == 1u);
+
+    cadb_destroy(adb);
+    cadb_net_close(net, adb_config.socket_handle);
+    cadb_net_destroy(net);
 }
 
 int main(void)
@@ -181,6 +266,7 @@ int main(void)
     cadb_t *adb = NULL;
 
     memset(peer.token, 0x3c, sizeof(peer.token));
+    peer.token_length = CADB_AUTH_TOKEN_SIZE;
     assert(cadb_net_create(&net_config, &net) == CADB_OK);
     assert(cadb_net_connect(net, &endpoint, 1000u, NULL,
                             &adb_config.socket_handle) == CADB_OK);
@@ -190,6 +276,7 @@ int main(void)
     adb_config.auth.get_public_key = get_public_key;
     assert(cadb_create(&adb_config, &adb) == CADB_OK);
     assert(cadb_connect(adb, NULL) == CADB_OK);
+    assert(cadb_connect(adb, NULL) == CADB_ERR_BUSY);
     assert(peer.sign_calls == 1u);
     assert(peer.signature_packets == 1u);
     assert(peer.public_key_calls == 1u);
@@ -199,6 +286,8 @@ int main(void)
     cadb_net_close(net, adb_config.socket_handle);
     cadb_net_destroy(net);
     test_cancel_during_handshake();
+    test_invalid_token_lengths_are_rejected();
+    test_auth_round_limit();
     puts("ADB AUTH callback flow tests passed");
     return 0;
 }

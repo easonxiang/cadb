@@ -32,12 +32,12 @@ jobs:
             shared: "ON"
             disable_openssl: "ON"
           - name: macOS Clang (Static)
-            os: macos-latest
+            os: macos-15-intel
             cc: clang
             shared: "OFF"
             disable_openssl: "OFF"
           - name: macOS Clang (Shared)
-            os: macos-latest
+            os: macos-15-intel
             cc: clang
             shared: "ON"
             disable_openssl: "OFF"

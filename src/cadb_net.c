@@ -58,17 +58,31 @@ cadb_err_t cadb_net_connect(cadb_net_t *net, const cadb_endpoint_t *endpoint,
                             uint32_t timeout_ms, const cadb_cancel_t *cancel,
                             cadb_socket_t *out_handle)
 {
+    cadb_err_t err;
+
     if (net == NULL || endpoint == NULL || out_handle == NULL) {
         return CADB_ERR_INVALID_ARGUMENT;
     }
+    *out_handle = CADB_INVALID_SOCKET;
     if (cadb_cancel_is_triggered(cancel)) {
         return CADB_ERR_CANCELLED;
     }
     if (timeout_ms == 0u) {
         timeout_ms = net->config.default_timeout_ms;
     }
-    return net->config.ops->connect(net->config.context, endpoint, timeout_ms,
-                                    cancel, out_handle);
+    err = net->config.ops->connect(net->config.context, endpoint, timeout_ms,
+                                   cancel, out_handle);
+    if (err != CADB_OK) {
+        if (*out_handle != CADB_INVALID_SOCKET) {
+            net->config.ops->close(net->config.context, *out_handle);
+            *out_handle = CADB_INVALID_SOCKET;
+        }
+        return err;
+    }
+    if (*out_handle == CADB_INVALID_SOCKET) {
+        return CADB_ERR_IO;
+    }
+    return CADB_OK;
 }
 
 cadb_err_t cadb_net_send_all(cadb_net_t *net, cadb_socket_t handle,

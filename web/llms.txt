@@ -1,0 +1,18 @@
+# cadb
+
+> cadb is a lightweight, dependency-free C11 ADB client library for connecting directly to Android adbd over TCP, without a host-side adb server.
+
+The project exposes a C ABI for native, mobile, desktop, and embedded applications. The host application owns device discovery, private-key storage, ADB signing, TLS, and platform policy. cadb is MIT licensed.
+
+## Documentation
+
+- [Project overview](https://cadb.weenas.com/): Architecture, comparison, scope, and project boundaries.
+- [Quick Start](https://cadb.weenas.com/quick-start.html): Build cadb, connect to a device, integrate with CMake, and handle authentication and transport.
+- [API Reference](https://cadb.weenas.com/api.html): Public macros, types, errors, callbacks, network, ADB, SYNC, task, and discovery APIs.
+- [Samples](https://cadb.weenas.com/samples.html): Authenticated CLI and language integration examples.
+
+## Source and license
+
+- [GitHub repository](https://github.com/weenas/cadb): Source code, releases, and issue tracker.
+- [README](https://github.com/weenas/cadb/blob/main/README.md): Build instructions, integration guide, and current capability limits.
+- [MIT License](https://github.com/weenas/cadb/blob/main/LICENSE): Project license.

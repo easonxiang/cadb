@@ -18,6 +18,13 @@ typedef struct mock {
     uint32_t timeout;
     const cadb_cancel_t *cancel;
     bool zero_send;
+    bool zero_receive;
+    bool oversized_send;
+    bool oversized_receive;
+    cadb_err_t connect_result;
+    cadb_err_t send_result;
+    cadb_err_t receive_result;
+    cadb_socket_t connect_handle;
 } mock_t;
 
 static cadb_err_t mconnect(void *v, const cadb_endpoint_t *e, uint32_t t,
@@ -27,8 +34,8 @@ static cadb_err_t mconnect(void *v, const cadb_endpoint_t *e, uint32_t t,
     (void)e;
     m->timeout = t;
     m->cancel = c;
-    *h = 9;
-    return CADB_OK;
+    *h = m->connect_handle;
+    return m->connect_result;
 }
 
 static cadb_err_t msend(void *v, cadb_socket_t h, const uint8_t *b, size_t n,
@@ -39,8 +46,15 @@ static cadb_err_t msend(void *v, cadb_socket_t h, const uint8_t *b, size_t n,
     m->send_calls++;
     m->timeout = t;
     m->cancel = c;
+    if (m->send_result != CADB_OK) {
+        return m->send_result;
+    }
     if (m->zero_send) {
         *out = 0;
+        return CADB_OK;
+    }
+    if (m->oversized_send) {
+        *out = n + 1u;
         return CADB_OK;
     }
     *out = n > 2u ? 2u : n;
@@ -57,6 +71,17 @@ static cadb_err_t mrecv(void *v, cadb_socket_t h, uint8_t *b, size_t n,
     m->recv_calls++;
     m->timeout = t;
     m->cancel = c;
+    if (m->receive_result != CADB_OK) {
+        return m->receive_result;
+    }
+    if (m->zero_receive) {
+        *out = 0u;
+        return CADB_OK;
+    }
+    if (m->oversized_receive) {
+        *out = n + 1u;
+        return CADB_OK;
+    }
     *out = n > 1u ? 1u : n;
     if (*out > m->source_n - m->source_at) {
         *out = m->source_n - m->source_at;
@@ -115,6 +140,48 @@ static void test_no_progress(void)
     m.zero_send = true;
     assert(cadb_net_create(&c, &n) == CADB_OK);
     assert(cadb_net_send_all(n, 1, &x, 1u, 5u, NULL) == CADB_ERR_IO);
+    m.zero_send = false;
+    m.zero_receive = true;
+    assert(cadb_net_receive_exact(n, 1, &x, 1u, 5u, NULL) == CADB_ERR_IO);
+    cadb_net_destroy(n);
+}
+
+static void test_custom_callback_contracts(void)
+{
+    mock_t m = {0};
+    const cadb_net_ops_t ops = {mconnect, msend, mrecv, mclose, NULL};
+    cadb_net_config_t c = {&ops, &m, 10u};
+    cadb_net_t *n = NULL;
+    cadb_endpoint_t endpoint = {{0}, 5555u};
+    cadb_socket_t handle = 123;
+    uint8_t byte = 1u;
+
+    m.connect_result = CADB_ERR_TIMEOUT;
+    m.connect_handle = 9;
+    assert(cadb_net_create(&c, &n) == CADB_OK);
+    assert(cadb_net_connect(n, &endpoint, 10u, NULL, &handle) ==
+           CADB_ERR_TIMEOUT);
+    assert(handle == CADB_INVALID_SOCKET && m.closes == 1u);
+
+    m.connect_result = CADB_OK;
+    m.connect_handle = CADB_INVALID_SOCKET;
+    assert(cadb_net_connect(n, &endpoint, 10u, NULL, &handle) == CADB_ERR_IO);
+    assert(handle == CADB_INVALID_SOCKET);
+
+    m.oversized_send = true;
+    assert(cadb_net_send_all(n, 9, &byte, 1u, 10u, NULL) == CADB_ERR_IO);
+    m.oversized_send = false;
+    m.send_result = CADB_ERR_TIMEOUT;
+    assert(cadb_net_send_all(n, 9, &byte, 1u, 10u, NULL) ==
+           CADB_ERR_TIMEOUT);
+
+    m.send_result = CADB_OK;
+    m.oversized_receive = true;
+    assert(cadb_net_receive_exact(n, 9, &byte, 1u, 10u, NULL) == CADB_ERR_IO);
+    m.oversized_receive = false;
+    m.receive_result = CADB_ERR_CANCELLED;
+    assert(cadb_net_receive_exact(n, 9, &byte, 1u, 10u, NULL) ==
+           CADB_ERR_CANCELLED);
     cadb_net_destroy(n);
 }
 
@@ -140,11 +207,26 @@ static void test_pre_cancelled_io(void)
     cadb_cancel_destroy(cancel);
 }
 
+static void test_missing_tls_hook(void)
+{
+    mock_t m = {0};
+    const cadb_net_ops_t ops = {mconnect, msend, mrecv, mclose, NULL};
+    cadb_net_config_t c = {&ops, &m, 10u};
+    cadb_net_t *n = NULL;
+
+    assert(cadb_net_create(&c, &n) == CADB_OK);
+    assert(cadb_net_start_tls(n, 1, 10u, NULL) == CADB_ERR_NOT_SUPPORTED);
+    assert(m.send_calls == 0u && m.recv_calls == 0u);
+    cadb_net_destroy(n);
+}
+
 int main(void)
 {
     test_short_io();
     test_no_progress();
+    test_custom_callback_contracts();
     test_pre_cancelled_io();
+    test_missing_tls_hook();
     puts("Net abstraction tests passed");
     return 0;
 }

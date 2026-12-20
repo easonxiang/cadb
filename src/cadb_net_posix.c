@@ -4,6 +4,7 @@
 #include "cadb/net.h"
 #include "cadb_internal.h"
 
+#include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -101,19 +102,39 @@ static cadb_err_t connect_posix(void *context, const cadb_endpoint_t *endpoint,
         endpoint->port == 0u) {
         return CADB_ERR_INVALID_ARGUMENT;
     }
+    if (cadb_cancel_is_triggered(cancel)) {
+        return CADB_ERR_CANCELLED;
+    }
     *out_handle = CADB_INVALID_SOCKET;
+
+    deadline_ms = monotonic_ms() + (uint64_t)timeout_ms;
 
     memset(&hints, 0, sizeof(hints));
     hints.ai_socktype = SOCK_STREAM;
     hints.ai_family = AF_UNSPEC;
+    hints.ai_flags = AI_NUMERICHOST | AI_NUMERICSERV;
 
     (void)snprintf(port_text, sizeof(port_text), "%u",
                    (unsigned int)endpoint->port);
-    if (getaddrinfo(endpoint->host, port_text, &hints, &list) != 0) {
-        return CADB_ERR_IO;
+    {
+        int gai_error = getaddrinfo(endpoint->host, port_text, &hints, &list);
+        if (cadb_cancel_is_triggered(cancel)) {
+            if (list != NULL) {
+                freeaddrinfo(list);
+            }
+            return CADB_ERR_CANCELLED;
+        }
+        if (monotonic_ms() >= deadline_ms) {
+            if (list != NULL) {
+                freeaddrinfo(list);
+            }
+            return CADB_ERR_TIMEOUT;
+        }
+        if (gai_error != 0) {
+            return gai_error == EAI_NONAME ? CADB_ERR_INVALID_ARGUMENT
+                                           : CADB_ERR_IO;
+        }
     }
-
-    deadline_ms = monotonic_ms() + (uint64_t)timeout_ms;
 
     for (it = list; it != NULL; it = it->ai_next) {
         int fd;

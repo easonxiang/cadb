@@ -14,7 +14,7 @@ extern "C" {
 /**
  * Opens the device-side TCP service stream ("tcp:<device_port>").
  * device_port must be in 1..65535. The returned stream follows the usual
- * single-active-stream session rule and is closed with cadb_stream_close().
+ * concurrent-stream session rules and is closed with cadb_stream_close().
  * A device that refuses the connection closes the stream, which reads as
  * end-of-stream (zero bytes) rather than an open error on some adbd builds.
  */
@@ -65,8 +65,8 @@ typedef struct cadb_tcp_forward_result {
  * delivering device bytes until the device closes, so request/response
  * protocols keep working; if the device never closes, cancel to end the
  * bridge. After a clean return the session may forward the next accepted
- * connection sequentially; concurrent clients need separate sessions
- * because a session carries one stream at a time. After cancellation or
+ * connection, and concurrent clients may forward over separate streams
+ * of the same session from separate threads. After cancellation or
  * a protocol/transport error the session state is unspecified and the
  * session should be discarded.
  *

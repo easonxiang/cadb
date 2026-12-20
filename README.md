@@ -37,10 +37,10 @@ Use cadb from **C/C++, Swift/Objective-C, Android JNI, Flutter/Dart FFI, React N
 
 ## Core capabilities
 
-- **Direct ADB/TCP client**: 24-byte packet framing, CNXN negotiation, callback-based AUTH (at most `CADB_MAX_AUTH_ROUNDS` token challenges), optional STLS upgrade, and serialized streams.
+- **Direct ADB/TCP client**: 24-byte packet framing, CNXN negotiation, callback-based AUTH (at most `CADB_MAX_AUTH_ROUNDS` token challenges), optional STLS upgrade, and up to 64 concurrent streams demultiplexed per session.
 - **Application-ready shell**: Shell v2 captures stdout/stderr separately and returns the device command's exit status.
 - **File and APK workflows**: SYNC pushes and pulls files in chunks up to 65536 bytes, reports progress, supports cancellation, stats and lists remote paths, and best-effort cleans up failed transfers (remote partial on push, local partial on pull); APK tasks report task-ID-scoped transfer progress (aggregated across splits for install-multiple), install/cleanup stage updates, and cleanup errors.
-- **TCP port forwarding**: `cadb_open_tcp_stream()` opens the device `tcp:<port>` service; `cadb_tcp_forward()` bridges one host-accepted local connection to a device port (the `tcpForward(hostPort, targetPort)` equivalent for a single client), honoring ADB flow control, local half-close, cancellation, and byte-count reporting. Listening/accepting stays with the host, and concurrent clients need separate sessions because a session carries one stream at a time; sequential clients may reuse a session after a clean return.
+- **TCP port forwarding**: `cadb_open_tcp_stream()` opens the device `tcp:<port>` service; `cadb_tcp_forward()` bridges one host-accepted local connection to a device port (the `tcpForward(hostPort, targetPort)` equivalent for a single client), honoring ADB flow control, local half-close, cancellation, and byte-count reporting. Listening/accepting stays with the host; concurrent clients may forward over separate streams of the same session from separate threads.
 - **Portable C API**: Opaque handles and a C ABI designed for C++, Swift/Objective-C, JNI, and FFI callers.
 - **Pluggable networking**: Built-in POSIX TCP on macOS/Linux/Android/iOS, built-in Winsock TCP on Windows, or a caller-provided transport for platform sockets, TLS, and deterministic tests.
 
@@ -59,7 +59,7 @@ To keep the library small, auditable, and MIT-pure, `cadb` intentionally exclude
 | --- | --- |
 | Built-in backend was not compiled and `cadb_net_create()` receives `ops == NULL` | Returns `CADB_ERR_NOT_SUPPORTED`; sets `*out_net` to `NULL`. Provide a custom `cadb_net_ops_t` to use the library without a built-in backend. |
 | An ADB peer requests the STLS upgrade but the transport has no `start_tls` callback | Returns `CADB_ERR_NOT_SUPPORTED`; the caller must provide a TLS-capable transport or use an already-TLS-connected handle. |
-| A second stream is opened while one is active | Returns `CADB_ERR_BUSY`; close the active stream before opening another. Session calls must be serialized by the caller. |
+| A 65th stream is opened while 64 are active, or a second operation starts on a stream already in use | Returns `CADB_ERR_BUSY`. Operations on different streams may run concurrently from multiple threads; operations on one stream must be serialized. |
 | USB or host-side ADB server | These operations have no public entry point in this version, so cannot be invoked and do not return a runtime error. If a later API exposes one while its backend remains unavailable, it will return `CADB_ERR_NOT_SUPPORTED`. |
 
 ## Remote Android App Management

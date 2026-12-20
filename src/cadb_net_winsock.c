@@ -54,19 +54,29 @@ static bool handle_to_socket(cadb_socket_t handle, SOCKET *out_socket)
     return *out_socket != INVALID_SOCKET;
 }
 
-static cadb_err_t wait_ready(SOCKET socket_handle, short events,
-                             uint64_t deadline_ms,
-                             const cadb_cancel_t *cancel)
+/*
+ * Wait for readability/writability with select() rather than WSAPoll().
+ * WSAPoll's revents for a refused connect or a peer shutdown are not
+ * reliable on Windows (POLLERR/POLLHUP may appear without POLLOUT/POLLIN
+ * and SO_ERROR may not be latched yet), which made connect/EOF outcomes
+ * timing-dependent. select() has deterministic semantics here: a
+ * completed connect is writable, a failed connect is in the exception
+ * set, and an orderly peer shutdown is readable (recv then returns 0).
+ * Only one socket is waited on, so FD_SETSIZE does not apply (on
+ * Windows fd_set holds SOCKET values, not descriptor indices).
+ */
+static cadb_err_t wait_ready_ex(SOCKET socket_handle, short events,
+                                uint64_t deadline_ms,
+                                const cadb_cancel_t *cancel,
+                                short *out_revents)
 {
-    WSAPOLLFD pfd;
-
-    pfd.fd = socket_handle;
-    pfd.events = events;
-    pfd.revents = 0;
-
     for (;;) {
         uint64_t now = monotonic_ms();
         int wait_ms;
+        fd_set read_set;
+        fd_set write_set;
+        fd_set except_set;
+        struct timeval timeout;
         int rc;
 
         if (cadb_cancel_is_triggered(cancel)) {
@@ -77,22 +87,43 @@ static cadb_err_t wait_ready(SOCKET socket_handle, short events,
         }
 
         wait_ms = (deadline_ms - now) > 100u ? 100 : (int)(deadline_ms - now);
-        pfd.revents = 0;
-        rc = WSAPoll(&pfd, 1, wait_ms);
+        FD_ZERO(&read_set);
+        FD_ZERO(&write_set);
+        FD_ZERO(&except_set);
+        if ((events & POLLIN) != 0) {
+            FD_SET(socket_handle, &read_set);
+        }
+        if ((events & POLLOUT) != 0) {
+            FD_SET(socket_handle, &write_set);
+        }
+        FD_SET(socket_handle, &except_set);
+        timeout.tv_sec = wait_ms / 1000;
+        timeout.tv_usec = (wait_ms % 1000) * 1000;
+
+        rc = select(0, (events & POLLIN) != 0 ? &read_set : NULL,
+                    (events & POLLOUT) != 0 ? &write_set : NULL, &except_set,
+                    &timeout);
         if (rc > 0) {
-            if ((pfd.revents & POLLNVAL) != 0) {
-                return CADB_ERR_IO;
+            short revents = 0;
+
+            if (FD_ISSET(socket_handle, &read_set)) {
+                revents = (short)(revents | POLLIN);
             }
-            if ((pfd.revents & (events | POLLERR | POLLHUP)) != 0) {
-                /* Let the following send/recv (or SO_ERROR check for a
-                 * connecting socket) surface the real outcome: on Windows
-                 * a graceful peer shutdown may report only POLLHUP, and a
-                 * refused connect may report POLLERR without POLLOUT. */
-                return CADB_OK;
+            if (FD_ISSET(socket_handle, &write_set)) {
+                revents = (short)(revents | POLLOUT);
             }
-        } else if (rc == SOCKET_ERROR && WSAGetLastError() != WSAEINTR) {
+            if (FD_ISSET(socket_handle, &except_set)) {
+                revents = (short)(revents | POLLERR);
+            }
+            if (out_revents != NULL) {
+                *out_revents = revents;
+            }
+            return CADB_OK;
+        }
+        if (rc == SOCKET_ERROR && WSAGetLastError() != WSAEINTR) {
             return CADB_ERR_IO;
         }
+        /* rc == 0: slice expired; re-check deadline/cancellation. */
     }
 }
 
@@ -185,49 +216,81 @@ static cadb_err_t connect_winsock(void *context,
             continue;
         }
 
-        rc = connect(socket_handle, it->ai_addr, (int)it->ai_addrlen);
-        if (rc == SOCKET_ERROR && WSAGetLastError() == WSAEWOULDBLOCK) {
-            for (;;) {
-                int so_err = 0;
-                int len = (int)sizeof(so_err);
-                struct sockaddr_storage peer_addr;
-                int peer_len = (int)sizeof(peer_addr);
+        /*
+         * Use FD_CONNECT event notification for the connect outcome:
+         * it reports the definitive error code via
+         * WSAEnumNetworkEvents, unlike select()/WSAPoll() readiness
+         * plus SO_ERROR, whose writable/exception signalling and
+         * error latching race on Windows (a refused connect could
+         * look writable with SO_ERROR still 0).
+         */
+        {
+            WSAEVENT connect_event = WSACreateEvent();
 
-                result = wait_ready(socket_handle, POLLOUT, deadline_ms,
-                                    cancel);
-                if (result != CADB_OK) {
-                    break;
+            if (connect_event == WSA_INVALID_EVENT ||
+                WSAEventSelect(socket_handle, connect_event,
+                               FD_CONNECT) == SOCKET_ERROR) {
+                if (connect_event != WSA_INVALID_EVENT) {
+                    (void)WSACloseEvent(connect_event);
                 }
-                if (getsockopt(socket_handle, SOL_SOCKET, SO_ERROR,
-                               (char *)&so_err, &len) == SOCKET_ERROR ||
-                    so_err != 0) {
-                    result = CADB_ERR_IO;
-                    break;
-                }
-                if (getpeername(socket_handle,
-                                (struct sockaddr *)&peer_addr,
-                                &peer_len) == 0) {
-                    result = CADB_OK;
-                    break;
-                }
-                if (WSAGetLastError() != WSAENOTCONN) {
-                    result = CADB_ERR_IO;
-                    break;
-                }
-                /* WSAPoll can report POLLERR/POLLHUP before SO_ERROR is
-                 * latched on Windows; keep waiting until the deadline. */
-                if (monotonic_ms() >= deadline_ms) {
-                    result = CADB_ERR_TIMEOUT;
-                    break;
-                }
-                Sleep(1u);
+                (void)closesocket(socket_handle);
+                continue;
             }
-        } else {
-            result = rc == 0 ? CADB_OK : CADB_ERR_IO;
+
+            rc = connect(socket_handle, it->ai_addr, (int)it->ai_addrlen);
+            if (rc == 0) {
+                result = CADB_OK;
+            } else if (WSAGetLastError() != WSAEWOULDBLOCK) {
+                result = CADB_ERR_IO;
+            } else {
+                result = CADB_ERR_TIMEOUT;
+                for (;;) {
+                    uint64_t now = monotonic_ms();
+                    DWORD wait_ms;
+                    DWORD wait_rc;
+
+                    if (cadb_cancel_is_triggered(cancel)) {
+                        result = CADB_ERR_CANCELLED;
+                        break;
+                    }
+                    if (now >= deadline_ms) {
+                        result = CADB_ERR_TIMEOUT;
+                        break;
+                    }
+                    wait_ms = (deadline_ms - now) > 100u
+                                  ? 100u
+                                  : (DWORD)(deadline_ms - now);
+                    wait_rc = WSAWaitForMultipleEvents(
+                        1, &connect_event, FALSE, wait_ms, FALSE);
+                    if (wait_rc == WSA_WAIT_EVENT_0) {
+                        WSANETWORKEVENTS network_events;
+
+                        if (WSAEnumNetworkEvents(socket_handle,
+                                                 connect_event,
+                                                 &network_events) ==
+                                SOCKET_ERROR ||
+                            (network_events.lNetworkEvents & FD_CONNECT) ==
+                                0 ||
+                            network_events.iErrorCode[FD_CONNECT_BIT] != 0) {
+                            result = CADB_ERR_IO;
+                        } else {
+                            result = CADB_OK;
+                        }
+                        break;
+                    }
+                    if (wait_rc != WSA_WAIT_TIMEOUT) {
+                        result = CADB_ERR_IO;
+                        break;
+                    }
+                }
+            }
+
+            (void)WSAEventSelect(socket_handle, NULL, 0);
+            (void)WSACloseEvent(connect_event);
         }
 
         /* Keep the socket non-blocking so send/receive can enforce their
-         * deadlines and cancellation token after WSAPoll reports readiness. */
+         * deadlines and cancellation token after select reports readiness. */
         if (result == CADB_OK) {
             *out_handle = (cadb_socket_t)(uintptr_t)socket_handle;
             break;
@@ -256,9 +319,10 @@ static cadb_err_t io_winsock(SOCKET socket_handle, uint8_t *buffer,
     }
 
     for (;;) {
-        cadb_err_t err = wait_ready(socket_handle,
-                                    send_data ? POLLOUT : POLLIN,
-                                    deadline_ms, cancel);
+        short revents = 0;
+        cadb_err_t err = wait_ready_ex(socket_handle,
+                                       send_data ? POLLOUT : POLLIN,
+                                       deadline_ms, cancel, &revents);
         int n;
 
         if (err != CADB_OK) {
@@ -269,6 +333,12 @@ static cadb_err_t io_winsock(SOCKET socket_handle, uint8_t *buffer,
                       : recv(socket_handle, (char *)buffer, chunk, 0);
         if (n == SOCKET_ERROR) {
             int error = WSAGetLastError();
+            if ((revents & POLLERR) != 0 && error == WSAEWOULDBLOCK) {
+                /* Exception condition with no transferable data: the
+                 * connection is broken. Do not spin until the deadline
+                 * or misreport this as a timeout/EOF. */
+                return CADB_ERR_IO;
+            }
             if (error == WSAEINTR || error == WSAEWOULDBLOCK) {
                 continue;
             }

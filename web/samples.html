@@ -50,9 +50,9 @@
   <main id="main">
     <section class="guide-hero" aria-labelledby="guide-title">
       <div class="container">
-        <p class="eyebrow">Reference <span aria-hidden="true">/</span> v0.2.1</p>
+        <p class="eyebrow">Reference <span aria-hidden="true">/</span> v0.3.0</p>
         <h1 id="guide-title">Samples<span class="accent">.</span></h1>
-        <p class="guide-lede">Runnable examples for authenticated devices and native language integrations.</p>
+        <p class="guide-lede">Official Swift and Kotlin/Android bindings, plus runnable examples for authenticated devices and native language integrations.</p>
         <div class="guide-facts"><span><i class="status-dot" aria-hidden="true"></i> C11</span><span>Authenticated CLI</span><span>C ABI / FFI</span><span>MIT License</span></div>
       </div>
     </section>
@@ -113,7 +113,8 @@ cmake --build build --parallel</code></pre>
         <section class="guide-section" id="language-integration" aria-labelledby="language-integration-title">
           <p class="eyebrow">02 / LANGUAGE INTEGRATION</p>
           <h2 id="language-integration-title">Bridge the C ABI from your host language</h2>
-          <p>Language samples call a small example-only C facade that queries <code>ro.product.model</code> from an unauthenticated test endpoint. They show how each host crosses the C ABI; they are starting points, not complete applications or maintained language bindings.</p>
+          <p>Swift and Kotlin/Android have official bindings: add this repository as a Swift package dependency and <code>import Cadb</code> (<a href="https://github.com/weenas/cadb/blob/main/bindings/swift/README.md">bindings/swift</a>), or build the Android AAR from <code>bindings/kotlin</code> (Maven Central publication is pending; <a href="https://github.com/weenas/cadb/blob/main/bindings/kotlin/README.md">bindings/kotlin</a>). Both expose async/coroutines APIs for connect, shell v2, SYNC push/pull/stat/list/remove, APK and split-APK install, TCP streams, and port forwarding.</p>
+          <p>The remaining language samples call a small example-only C facade that queries <code>ro.product.model</code> from an unauthenticated test endpoint. They show how each host crosses the C ABI; they are starting points, not complete applications or maintained language bindings.</p>
 
           <h3 class="subheading">Choose a language sample</h3>
           <p>Each example calls the same C facade. Select a host language to see how it crosses the C ABI:</p>
@@ -309,7 +310,7 @@ std::cout &lt;&lt; model.data() &lt;&lt; '\n';</code></pre>
         <a href="https://github.com/weenas/cadb">GitHub <span aria-hidden="true">↗</span></a>
       </nav>
     </div>
-    <div class="container footer-bottom"><span>© cadb contributors</span><span>Pure C11 <span aria-hidden="true">·</span> MIT <span aria-hidden="true">·</span> v0.2.1</span></div>
+    <div class="container footer-bottom"><span>© cadb contributors</span><span>Pure C11 <span aria-hidden="true">·</span> MIT <span aria-hidden="true">·</span> v0.3.0</span></div>
   </footer>
   <script>
     // Lightweight syntax colors; all examples remain readable without JavaScript.

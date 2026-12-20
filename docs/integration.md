@@ -61,15 +61,19 @@ See `bindings/kotlin/README.md`.
 
 ## Prebuilt archives, Homebrew, vcpkg
 
-GitHub Releases carry prebuilt static/shared archives for macOS,
-Linux, and Windows (with `.sha256` files); draft Homebrew and vcpkg
+From the next tagged release onward, GitHub Releases carry prebuilt
+static/shared archives for macOS, Linux, and Windows (with `.sha256`
+files; v0.3.0 predates the release workflow); draft Homebrew and vcpkg
 packaging lives under `packaging/`. See
 [distribution.md](distribution.md) for details.
 
 ## Manual / FFI
 
-Compile `src/*.c` (plus `src/cadb_net_posix.c` or
-`src/cadb_net_winsock.c` for the built-in backend) with `include/` on the
+Compile the core sources in `src/` except the platform backend you do
+not use and except `src/cadb_pairing.c` (that file is the optional
+pairing module, built separately): keep exactly one of
+`src/cadb_net_posix.c` / `src/cadb_net_winsock.c` for the built-in
+backend, or neither if you supply your own transport. Put `include/` on the
 include path, define `CADB_STATIC` for static linking, and link
 `-lws2_32` on Windows. The public ABI is exactly the `CADB_API`
 functions in `include/cadb/*.h`; opaque handles must never be allocated

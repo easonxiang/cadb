@@ -10,8 +10,9 @@ public headers:
 
 - `<cadb/cadb.h>` — umbrella header
 - `<cadb/adb.h>` — session, streams, shell, exec
-- `<cadb/sync.h>` — SYNC push/pull/stat/list
-- `<cadb/task.h>` / `<cadb/apps.h>` — APK install and app management tasks
+- `<cadb/sync.h>` — SYNC push/pull/stat/list/remove
+- `<cadb/task.h>` / `<cadb/apps.h>` — APK and split-APK install, app management tasks
+- `<cadb/discovery.h>` — IPv4 range TCP probing
 - `<cadb/forward.h>` — TCP streams and single-connection port forwarding
 - `<cadb/net.h>` — pluggable transport (POSIX/Winsock built in)
 - `<cadb/pairing.h>` — optional wireless-debugging pairing protocol layer

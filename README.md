@@ -36,7 +36,7 @@ Use cadb from **C/C++, Swift/Objective-C, Android JNI, Flutter/Dart FFI, React N
 Add this repository as a package dependency and `import Cadb`. The root
 `Package.swift` compiles the C core directly from `src/` (POSIX backend;
 the optional cadb-pairing module is not included) and provides a
-type-safe async wrapper: connect, shell v2, SYNC push/pull/stat/list,
+type-safe async wrapper: connect, shell v2, SYNC push/pull/stat/list/remove,
 APK and split-APK install, TCP streams and single-connection port
 forwarding, with Swift task cancellation wired to cadb cancellation
 tokens. See [bindings/swift/README.md](bindings/swift/README.md).
@@ -46,12 +46,18 @@ tokens. See [bindings/swift/README.md](bindings/swift/README.md).
 The Android library in `bindings/kotlin` builds the same C core into an
 AAR via `externalNativeBuild` CMake with a thin JNI shim, and exposes a
 coroutines API mirroring the Swift surface (connect, shell v2, SYNC
-push/pull/stat/list, APK and split-APK install, TCP streams and
+push/pull/stat/list/remove, APK and split-APK install, TCP streams and
 single-connection port forwarding). Maven Central coordinates
 `com.weenas:cadb-android` are configured; publication is pending the
 Central Portal account setup, so build from source or
 `publishToMavenLocal` for now. See
 [bindings/kotlin/README.md](bindings/kotlin/README.md).
+
+### Command line tool
+
+`cadb` is also a single-binary CLI on top of libcadb -- connect, shell,
+exec, push/pull/stat/list, APK and split-APK install, and TCP port
+forwarding, with no host adb server. See [docs/cli.md](docs/cli.md).
 
 [Project website](https://cadb.weenas.com) · [Browse language samples](examples/languages/README.md) · [Quickstart](#quickstart-samples) · [Build and test](#building--testing)
 
@@ -181,10 +187,17 @@ their own platform-specific guidance.
 cadb/
 ├── CMakeLists.txt
 ├── LICENSE                     # MIT License
+├── Package.swift               # Swift Package Manager manifest (Cadb product)
 ├── README.md
+├── bindings/
+│   ├── swift/                  # Official Swift async binding + tests
+│   └── kotlin/                 # Official Kotlin/Android AAR binding + tests
 ├── cmake/
 │   ├── cadb.pc.in
+│   ├── cadb-pairing.pc.in
 │   └── cadbConfig.cmake.in
+├── docs/                       # Integration, pairing, stability, distribution
+├── packaging/                  # Draft Homebrew formula and vcpkg overlay port
 ├── include/cadb/               # Public C11 headers (C++ & FFI compatible)
 │   ├── cadb.h                  # Umbrella header
 │   ├── adb.h                   # Framing, CNXN/AUTH/STLS handshake, streams, exec
@@ -214,7 +227,7 @@ cadb/
 │       ├── react-native/        # JavaScript native-module call
 │       ├── rust/                # Rust FFI
 │       └── swift/               # Swift bridging header call
-├── tests/                      # CTest unit & protocol mock test suite
+├── tests/                      # CTest unit, mock, and fake-adbd integration tests
 └── web/                        # Static website, crawler rules, sitemap, and LLM index
 ```
 
@@ -228,6 +241,14 @@ cmake -S . -B build
 cmake --build build
 ctest --test-dir build --output-on-failure
 ```
+
+The suite includes unit and protocol-mock tests plus a fake-`adbd`
+integration test that runs the public API over real loopback sockets
+(AUTH, shell/exec, SYNC push/pull/stat/list, APK and split-APK install,
+TCP forwarding, concurrent streams, and error injection). CI also runs
+a coverage job (`-DCADB_COVERAGE=ON`, gcovr) with line/function
+thresholds, Windows MSVC static/shared builds, and the Swift and
+Kotlin/Android binding builds.
 
 On macOS with Homebrew OpenSSL 3 (for `cadb_cli`):
 
@@ -244,12 +265,15 @@ ctest --test-dir build --output-on-failure
 | `BUILD_SHARED_LIBS` | `OFF` | Build shared library (`libcadb.so` / `.dylib` / `.dll`) instead of static |
 | `CADB_BUILD_TESTS` | `ON` / `OFF` | Build unit tests under `tests/` |
 | `CADB_BUILD_EXAMPLES` | `ON` / `OFF` | Build sample binaries under `examples/` |
+| `CADB_BUILD_CLI` | `ON` / `OFF` | Build the `cadb` command line tool under `cli/` (OpenSSL optional, for RSA AUTH keys) |
 | `CADB_ENABLE_INSTALL` | `ON` / `OFF` | Enable `cmake --install` rules, `cadbConfig.cmake`, and `cadb.pc` |
 | `CADB_WITH_POSIX_NET` | `ON` (non-Windows) / `OFF` (Windows) | Compile the built-in POSIX TCP transport |
 | `CADB_WITH_WINSOCK_NET` | `ON` (Windows) / `OFF` (non-Windows) | Compile the built-in Winsock TCP transport (links `ws2_32`) |
 | `CADB_BUILD_PAIRING` | `OFF` | Build the optional `cadb::pairing` wireless-debugging pairing protocol layer (host supplies TLS/SPAKE2/mDNS backends) |
 | `CADB_STRICT_WARNINGS` | `ON` / `OFF` | Enable `-Wall -Wextra -Wpedantic -Wshadow -Wconversion` (or `/W4`) |
 | `CADB_ENABLE_SANITIZERS` | `OFF` | Instrument cadb and its tests/examples with AddressSanitizer and UndefinedBehaviorSanitizer (GCC/Clang only) |
+| `CADB_COVERAGE` | `OFF` | Build with gcov coverage instrumentation (GCC/Clang, non-MSVC driver) |
+| `CADB_BUILD_DOCS` | `OFF` | Build the Doxygen API documentation (`docs` target, when Doxygen is found) |
 
 ### Address and Undefined Behavior Sanitizer Checks
 
@@ -305,7 +329,7 @@ Before 1.0, source and binary compatibility are not guaranteed. Downstream apps
 should pin an immutable release tag or full commit SHA and update deliberately;
 do not track the moving `main` branch. Versioning, ABI/SOVERSION rules, symbol
 surface, and deprecation policy are documented in
-[API and ABI stability](docs/api-stability.md). See the [integration guide](docs/integration.md) for CMake, pkg-config, SPM, Maven, and manual FFI consumption, and build the Doxygen API reference with `-DCADB_BUILD_DOCS=ON` (target `docs`). Prebuilt static/shared archives for macOS, Linux, and Windows are attached to each GitHub Release; see [distribution](docs/distribution.md) for archive names, checksum verification, and the Homebrew/vcpkg drafts.
+[API and ABI stability](docs/api-stability.md). See the [integration guide](docs/integration.md) for CMake, pkg-config, SPM, Maven, and manual FFI consumption, and build the Doxygen API reference with `-DCADB_BUILD_DOCS=ON` (target `docs`). From the next tagged release onward, prebuilt static/shared archives for macOS, Linux, and Windows are attached to the GitHub Release by the release workflow (v0.3.0 predates that workflow and has no prebuilt archives); see [distribution](docs/distribution.md) for archive names, checksum verification, and the Homebrew/vcpkg drafts.
 
 ### Option 3: pkg-config
 

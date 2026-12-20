@@ -83,3 +83,17 @@ add_test(NAME cadb_test_api_surface
         -DBUILD_SHARED=${BUILD_SHARED_LIBS}
         -DSYSTEM_NAME=${CMAKE_SYSTEM_NAME}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/check_api_surface.cmake)
+
+# CLI integration test: fake adbd on loopback, cadb binary as subprocess.
+if(CADB_BUILD_CLI AND (CADB_WITH_POSIX_NET OR CADB_WITH_WINSOCK_NET))
+    cadb_add_test(cadb_test_cli test_cli.c)
+    target_compile_definitions(cadb_test_cli PRIVATE
+        CADB_CLI_PATH="$<TARGET_FILE:cadb_cli_tool>")
+    add_dependencies(cadb_test_cli cadb_cli_tool)
+    if(WIN32)
+        target_link_libraries(cadb_test_cli PRIVATE ws2_32)
+    else()
+        target_link_libraries(cadb_test_cli PRIVATE pthread)
+    endif()
+    set_tests_properties(cadb_test_cli PROPERTIES TIMEOUT 120)
+endif()

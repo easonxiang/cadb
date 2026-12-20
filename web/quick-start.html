@@ -50,7 +50,7 @@
   <main id="main">
     <section class="guide-hero" aria-labelledby="guide-title">
       <div class="container">
-        <p class="eyebrow">Developer guide <span aria-hidden="true">/</span> v0.2.1</p>
+        <p class="eyebrow">Developer guide <span aria-hidden="true">/</span> v0.3.0</p>
         <h1 id="guide-title">Quick Start<span class="accent">.</span></h1>
         <p class="guide-lede">Build cadb, connect to a test device, and run your first shell command. Then wire the same C API into your own application.</p>
         <div class="guide-facts"><span><i class="status-dot" aria-hidden="true"></i> C11</span><span>CMake ≥ 3.16</span><span>No adb server required</span><span>~10 minutes</span></div>
@@ -93,7 +93,7 @@
             <li>A reachable Android device or emulator with an ADB TCP endpoint.</li>
             <li>For secured devices, an application-provided signing callback; see <a href="#authentication">Add authentication</a>.</li>
           </ul>
-          <p>The built-in network backend supports POSIX platforms such as macOS, Linux, Android, and iOS. Other platforms can supply a custom <code>cadb_net_ops_t</code> transport.</p>
+          <p>Built-in network backends cover POSIX platforms such as macOS, Linux, Android, and iOS, plus Winsock on Windows. Any platform can instead supply a custom <code>cadb_net_ops_t</code> transport. Swift and Kotlin/Android users can start from the official bindings instead of the C API.</p>
         </section>
 
         <section class="guide-section" id="build" aria-labelledby="build-title">
@@ -138,7 +138,7 @@ ctest --test-dir build --output-on-failure</code></pre>
         <section class="guide-section" id="integrate" aria-labelledby="integrate-title">
           <p class="eyebrow">05 / Application integration</p>
           <h2 id="integrate-title">Link cadb from your CMake project</h2>
-          <p>Fetch a reviewed, immutable cadb commit and link your target against <code>cadb::cadb</code>. This example pins the commit currently tagged <code>v0.2.1</code>:</p>
+          <p>Fetch a reviewed, immutable cadb commit and link your target against <code>cadb::cadb</code>. This example pins the commit currently tagged <code>v0.3.0</code>:</p>
           <div class="code-panel guide-code">
             <div class="code-header"><div><span class="code-kind code-kind-amber">CMAKE</span><h3>FetchContent</h3></div><button class="copy-button" type="button" data-copy="cmake-example" hidden>Copy</button></div>
             <pre><code id="cmake-example" data-language="cmake">include(FetchContent)
@@ -214,7 +214,7 @@ done:
           <ul class="detail-list">
             <li><strong>Ownership:</strong> <code>cadb_t</code> borrows the network object and socket handle. Destroy the session, close the caller-owned socket, then destroy the network object.</li>
             <li><strong>Shell status:</strong> a completed protocol exchange can return <code>CADB_OK</code> even when the remote command failed. Check <code>result.exit_code</code>.</li>
-            <li><strong>Session use:</strong> serialize calls and close every stream before destroying the session.</li>
+            <li><strong>Session use:</strong> a session supports up to 64 concurrent streams; operations on different streams may run from multiple threads, but serialize operations on any single stream and close every stream before destroying the session.</li>
           </ul>
         </section>
 
@@ -252,7 +252,7 @@ cadb_config_t config = {
             <li>Every callback must honor its timeout and cancellation token. Send and receive callbacks may complete partially but must report actual progress.</li>
             <li>Create one <code>cadb_cancel_t</code> per operation. Trigger it from the UI if needed, wait for the worker to return, then destroy the token.</li>
           </ul>
-          <p>Device discovery, wireless pairing, and trust prompts belong to native platform APIs such as Network.framework or Android's network service APIs. cadb does not implement those flows.</p>
+          <p>Device discovery, trust prompts, TLS, and SPAKE2 belong to native platform APIs and host backends. The optional <code>cadb-pairing</code> module (<code>-DCADB_BUILD_PAIRING=ON</code>) provides the wireless-debugging pairing state machine and wire codec on top of those backends; see <a href="https://github.com/weenas/cadb/blob/main/docs/pairing.md">docs/pairing.md</a>.</p>
           <p><a href="https://github.com/weenas/cadb/blob/main/examples/languages/README.md#auth-tls-and-cancellation-callbacks">Read the full mobile transport guide <span aria-hidden="true">↗</span></a></p>
         </section>
 
@@ -286,7 +286,8 @@ cadb_config_t config = {
             <a href="api.html#overview"><span>01</span><strong>API reference</strong><span aria-hidden="true">→</span></a>
             <a href="samples.html#authenticated-cli"><span>02</span><strong>Authenticated CLI sample</strong><span aria-hidden="true">→</span></a>
             <a href="samples.html#language-integration"><span>03</span><strong>Language integration examples</strong><span aria-hidden="true">→</span></a>
-            <a href="index.html"><span>04</span><strong>Back to the cadb homepage</strong><span aria-hidden="true">→</span></a>
+            <a href="https://github.com/weenas/cadb/blob/main/docs/integration.md"><span>04</span><strong>Integration guide (CMake, pkg-config, SPM, Maven)</strong><span aria-hidden="true">→</span></a>
+            <a href="index.html"><span>05</span><strong>Back to the cadb homepage</strong><span aria-hidden="true">→</span></a>
           </div>
         </section>
       </article>
@@ -305,7 +306,7 @@ cadb_config_t config = {
         <a href="https://github.com/weenas/cadb">GitHub <span aria-hidden="true">↗</span></a>
       </nav>
     </div>
-    <div class="container footer-bottom"><span>© cadb contributors</span><span>Pure C11 <span aria-hidden="true">·</span> MIT <span aria-hidden="true">·</span> v0.2.1</span></div>
+    <div class="container footer-bottom"><span>© cadb contributors</span><span>Pure C11 <span aria-hidden="true">·</span> MIT <span aria-hidden="true">·</span> v0.3.0</span></div>
   </footer>
 
   <script>

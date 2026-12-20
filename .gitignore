@@ -50,3 +50,8 @@ out/
 
 # Swift Package Manager
 .build/
+
+# Gradle / Android
+.gradle/
+bindings/kotlin/**/build/
+local.properties

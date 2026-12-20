@@ -19,6 +19,7 @@ option(CADB_ENABLE_INSTALL "Generate install and package config rules" ${CADB_IS
 option(CADB_STRICT_WARNINGS "Enable strict compiler warnings" ${CADB_IS_TOP_LEVEL})
 option(CADB_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(CADB_BUILD_PAIRING "Build the optional cadb-pairing protocol layer" OFF)
+option(CADB_BUILD_CLI "Build the cadb command line tool" ${CADB_IS_TOP_LEVEL})
 option(CADB_COVERAGE "Build with gcov coverage instrumentation (GCC/Clang)" OFF)
 
 if(WIN32)
@@ -166,6 +167,10 @@ if(CADB_BUILD_PAIRING)
             target_compile_options(cadb_pairing PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wconversion)
         endif()
     endif()
+endif()
+
+if(CADB_BUILD_CLI)
+    add_subdirectory(cli)
 endif()
 
 if(CADB_BUILD_EXAMPLES)

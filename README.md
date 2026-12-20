@@ -53,6 +53,12 @@ Central Portal account setup, so build from source or
 `publishToMavenLocal` for now. See
 [bindings/kotlin/README.md](bindings/kotlin/README.md).
 
+### Command line tool
+
+`cadb` is also a single-binary CLI on top of libcadb -- connect, shell,
+exec, push/pull/stat/list, APK and split-APK install, and TCP port
+forwarding, with no host adb server. See [docs/cli.md](docs/cli.md).
+
 [Project website](https://cadb.weenas.com) · [Browse language samples](examples/languages/README.md) · [Quickstart](#quickstart-samples) · [Build and test](#building--testing)
 
 > **AI coding tools:** Read [AGENTS.md](AGENTS.md) for contribution guidance before making changes. This file points to the project documentation for API and integration details rather than duplicating it.
@@ -259,6 +265,7 @@ ctest --test-dir build --output-on-failure
 | `BUILD_SHARED_LIBS` | `OFF` | Build shared library (`libcadb.so` / `.dylib` / `.dll`) instead of static |
 | `CADB_BUILD_TESTS` | `ON` / `OFF` | Build unit tests under `tests/` |
 | `CADB_BUILD_EXAMPLES` | `ON` / `OFF` | Build sample binaries under `examples/` |
+| `CADB_BUILD_CLI` | `ON` / `OFF` | Build the `cadb` command line tool under `cli/` (OpenSSL optional, for RSA AUTH keys) |
 | `CADB_ENABLE_INSTALL` | `ON` / `OFF` | Enable `cmake --install` rules, `cadbConfig.cmake`, and `cadb.pc` |
 | `CADB_WITH_POSIX_NET` | `ON` (non-Windows) / `OFF` (Windows) | Compile the built-in POSIX TCP transport |
 | `CADB_WITH_WINSOCK_NET` | `ON` (Windows) / `OFF` (non-Windows) | Compile the built-in Winsock TCP transport (links `ws2_32`) |

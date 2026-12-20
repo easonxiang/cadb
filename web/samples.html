@@ -52,8 +52,8 @@
       <div class="container">
         <p class="eyebrow">Reference <span aria-hidden="true">/</span> v0.3.0</p>
         <h1 id="guide-title">Samples<span class="accent">.</span></h1>
-        <p class="guide-lede">Official Swift and Kotlin/Android bindings, plus runnable examples for authenticated devices and native language integrations.</p>
-        <div class="guide-facts"><span><i class="status-dot" aria-hidden="true"></i> C11</span><span>Authenticated CLI</span><span>C ABI / FFI</span><span>MIT License</span></div>
+        <p class="guide-lede">The <code>cadb</code> command line tool, official Swift and Kotlin/Android bindings, plus runnable examples for authenticated devices and native language integrations.</p>
+        <div class="guide-facts"><span><i class="status-dot" aria-hidden="true"></i> C11</span><span>CLI</span><span>Authenticated CLI sample</span><span>C ABI / FFI</span><span>MIT License</span></div>
       </div>
     </section>
 
@@ -62,15 +62,32 @@
         <p class="sidebar-heading">On this page</p>
         <nav aria-label="Sample sections">
           <ol class="toc-list">
-            <li><a href="#authenticated-cli"><span>01</span> Authenticated CLI</a></li>
-            <li><a href="#language-integration"><span>02</span> Language integration</a></li>
+            <li><a href="#cli"><span>01</span> Command line tool</a></li>
+            <li><a href="#authenticated-cli"><span>02</span> Authenticated CLI sample</a></li>
+            <li><a href="#language-integration"><span>03</span> Language integration</a></li>
           </ol>
         </nav>
       </aside>
 
       <article class="guide-content">
+        <section class="guide-section" id="cli" aria-labelledby="cli-title">
+          <p class="eyebrow">01 / COMMAND LINE TOOL</p>
+          <h2 id="cli-title">Use the cadb CLI</h2>
+          <p><code>cadb</code> is a single-binary ADB-over-TCP client built on libcadb: no host <code>adb</code> server, no USB transport, nothing to install on the device. It builds by default with the project (<code>-DCADB_BUILD_CLI=OFF</code> to skip) and installs to <code>bin/</code>, including in the prebuilt release archives from the next tagged release onward.</p>
+          <div class="code-panel guide-code">
+            <div class="code-header"><div><span class="code-kind">SHELL</span><h3>Common commands</h3></div></div>
+            <pre><code>cadb connect 192.168.1.20:5555
+cadb -s 192.168.1.20 shell getprop ro.product.model
+cadb -s 192.168.1.20 push app.apk /data/local/tmp/app.apk
+cadb -s 192.168.1.20 pull /sdcard/Download/log.txt ./log.txt
+cadb -s 192.168.1.20 install base.apk split_config.apk
+cadb -s 192.168.1.20 forward 8080 8080</code></pre>
+          </div>
+          <p><code>shell</code> uses shell v2 (separate stdout/stderr, remote exit code propagated); <code>install</code> with several APKs installs them as a split set; <code>forward</code> listens on <code>127.0.0.1</code> only. RSA AUTH uses <code>--key</code>, <code>$CADB_KEY</code>, or <code>~/.android/adbkey</code> when OpenSSL was available at build time. <code>pair</code> is a placeholder until a SPAKE2/TLS backend is bundled. Full reference: <a href="https://github.com/weenas/cadb/blob/main/docs/cli.md">docs/cli.md</a>.</p>
+        </section>
+
         <section class="guide-section" id="authenticated-cli" aria-labelledby="authenticated-cli-title">
-          <p class="eyebrow">01 / AUTHENTICATED CLI</p>
+          <p class="eyebrow">02 / AUTHENTICATED CLI SAMPLE</p>
           <h2 id="authenticated-cli-title">Use the real-device CLI sample</h2>
           <p><code>cadb_cli</code> is an optional OpenSSL-backed example for a secured Android or Android TV device. It loads a 2048-bit RSA PEM key from <code>CADB_KEY</code> or the usual <code>~/.android/adbkey</code> location. cadb itself does not load or store private keys.</p>
 
@@ -111,7 +128,7 @@ cmake --build build --parallel</code></pre>
         </section>
 
         <section class="guide-section" id="language-integration" aria-labelledby="language-integration-title">
-          <p class="eyebrow">02 / LANGUAGE INTEGRATION</p>
+          <p class="eyebrow">03 / LANGUAGE INTEGRATION</p>
           <h2 id="language-integration-title">Bridge the C ABI from your host language</h2>
           <p>Swift and Kotlin/Android have official bindings: add this repository as a Swift package dependency and <code>import Cadb</code> (<a href="https://github.com/weenas/cadb/blob/main/bindings/swift/README.md">bindings/swift</a>), or build the Android AAR from <code>bindings/kotlin</code> (Maven Central publication is pending; <a href="https://github.com/weenas/cadb/blob/main/bindings/kotlin/README.md">bindings/kotlin</a>). Both expose async/coroutines APIs for connect, shell v2, SYNC push/pull/stat/list/remove, APK and split-APK install, TCP streams, and port forwarding.</p>
           <p>The remaining language samples call a small example-only C facade that queries <code>ro.product.model</code> from an unauthenticated test endpoint. They show how each host crosses the C ABI; they are starting points, not complete applications or maintained language bindings.</p>

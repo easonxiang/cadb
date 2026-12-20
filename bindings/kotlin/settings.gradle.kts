@@ -16,8 +16,8 @@ dependencyResolutionManagement {
 rootProject.name = "cadb-kotlin"
 include(":cadb-android")
 
-gradle.buildFinished {
-    val failure = it.failure
+gradle.buildFinished { buildResult ->
+    val failure = buildResult.failure
     if (failure != null) {
         val msg = generateSequence(failure as Throwable?) { it.cause }
             .joinToString(" | ") { it.message ?: it.javaClass.name }

@@ -247,3 +247,16 @@ jobs:
             coverage.txt
             coverage.xml
           if-no-files-found: ignore
+
+    swift:
+      name: Swift Package (macOS)
+      runs-on: macos-15
+      steps:
+        - name: Check out repository
+          uses: actions/checkout@v4
+        - name: Build Swift package
+          run: swift build
+        - name: Test Swift package
+          run: swift test
+        - name: Build for iOS Simulator
+          run: xcodebuild build -scheme Cadb -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO

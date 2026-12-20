@@ -1412,9 +1412,23 @@ static void test_resume_push_pull(void)
     assert(cadb_transfer_pull(fixture.adb, "/data/local/tmp/big.bin", pulled,
                               &options, NULL, &result) == CADB_OK);
     assert(result.method_used == CADB_TRANSFER_USED_RESUME);
-    /* Pull resumes at the last verified chunk boundary. */
-    assert(result.resumed_bytes == 65536u);
-    assert(result.bytes_transferred == total - 65536u);
+    /* Pull resumes at the last 4096 boundary of the verified prefix,
+     * not the (larger) verification chunk boundary. */
+    assert(result.resumed_bytes == 98304u);
+    assert(result.bytes_transferred == total - 98304u);
+    expect_file(pulled, data, total);
+    assert(!cadb_test_file_exists(staging_local));
+
+    /* Regression (Sony BRAVIA device test): with the default 256 KiB
+     * chunk, a verified 200000-byte staging prefix must resume near
+     * 200000, not restart from zero. */
+    options.chunk_size = 0u;
+    write_file(staging_local, data, 200000u);
+    assert(cadb_transfer_pull(fixture.adb, "/data/local/tmp/big.bin", pulled,
+                              &options, NULL, &result) == CADB_OK);
+    assert(result.method_used == CADB_TRANSFER_USED_RESUME);
+    assert(result.resumed_bytes == 196608u);
+    assert(result.bytes_transferred == total - 196608u);
     expect_file(pulled, data, total);
     assert(!cadb_test_file_exists(staging_local));
 

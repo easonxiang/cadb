@@ -1028,8 +1028,10 @@ static dt_result_t case_forward(dt_ctx_t *ctx)
     return DT_SKIP;
 #else
     /* Forward a local socketpair to the device adbd port and speak one
-     * raw CNXN packet through the bridge: a CNXN reply proves bytes
-     * flowed in both directions through cadb_tcp_forward. A fresh
+     * raw CNXN packet through the bridge: a CNXN reply (or an AUTH
+     * challenge from a device that requires RSA auth, e.g. Sony
+     * BRAVIA) proves bytes flowed in both directions through
+     * cadb_tcp_forward. A fresh
      * session is used because cancelling a forward leaves the session
      * state unspecified. */
     dt_session_t session;
@@ -1107,13 +1109,15 @@ static dt_result_t case_forward(dt_ctx_t *ctx)
         return DT_FAIL;
     }
     if (cadb_decode_header(reply, &decoded) != CADB_OK ||
-        decoded.command != CADB_CMD_CNXN) {
-        dt_detail(ctx, "reply is not CNXN (command=0x%08x)",
+        (decoded.command != CADB_CMD_CNXN &&
+         decoded.command != CADB_CMD_AUTH)) {
+        dt_detail(ctx, "reply is not CNXN/AUTH (command=0x%08x)",
                   (unsigned)decoded.command);
         return DT_FAIL;
     }
-    dt_detail(ctx, "CNXN round trip through tcp forward to device port %u "
+    dt_detail(ctx, "%s round trip through tcp forward to device port %u "
                    "(to_device=%llu to_local=%llu)",
+              decoded.command == CADB_CMD_AUTH ? "AUTH" : "CNXN",
               (unsigned)ctx->opts.port,
               (unsigned long long)forward.result.bytes_to_device,
               (unsigned long long)forward.result.bytes_to_local);

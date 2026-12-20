@@ -849,6 +849,7 @@ cadb_err_t cadb_open_stream(cadb_t *adb, const char *service,
                       (const uint8_t *)service, (uint32_t)service_len,
                       adb->config.timeout_ms, cancel);
     if (err == CADB_OK) {
+        bool timeout_rechecked = false;
         deadline = deadline_from_now(adb->config.timeout_ms);
         for (;;) {
             spin_lock(&adb->lock);
@@ -869,6 +870,11 @@ cadb_err_t cadb_open_stream(cadb_t *adb, const char *service,
             }
             spin_unlock(&adb->lock);
             err = wait_step(adb, deadline, cancel);
+            if (err == CADB_ERR_TIMEOUT && !timeout_rechecked) {
+                timeout_rechecked = true;
+                err = CADB_OK;
+                continue;
+            }
             if (err != CADB_OK) {
                 break;
             }
@@ -950,6 +956,8 @@ cadb_err_t cadb_stream_write(cadb_stream_t *stream, const uint8_t *data,
             break;
         }
         deadline = deadline_from_now(adb->config.timeout_ms);
+        {
+            bool timeout_rechecked = false;
         for (;;) {
             bool done = false;
             spin_lock(&adb->lock);
@@ -963,9 +971,17 @@ cadb_err_t cadb_stream_write(cadb_stream_t *stream, const uint8_t *data,
                 break;
             }
             err = wait_step(adb, deadline, cancel);
+            if (err == CADB_ERR_TIMEOUT && !timeout_rechecked) {
+                /* Another thread may have dispatched our packet after
+                 * the queue check above; recheck once before failing. */
+                timeout_rechecked = true;
+                err = CADB_OK;
+                continue;
+            }
             if (err != CADB_OK) {
                 break;
             }
+        }
         }
         if (err != CADB_OK) {
             break;
@@ -1003,6 +1019,8 @@ cadb_err_t cadb_stream_read(cadb_stream_t *stream, uint8_t *buffer,
     adb = stream->adb;
     deadline = deadline_from_now(adb->config.timeout_ms);
 
+    {
+        bool timeout_rechecked = false;
     for (;;) {
         bool send_ack = false;
         uint32_t ack_local = stream->local_id;
@@ -1082,9 +1100,15 @@ cadb_err_t cadb_stream_read(cadb_stream_t *stream, uint8_t *buffer,
         spin_unlock(&adb->lock);
 
         err = wait_step(adb, deadline, cancel);
+        if (err == CADB_ERR_TIMEOUT && !timeout_rechecked) {
+            timeout_rechecked = true;
+            err = CADB_OK;
+            continue;
+        }
         if (err != CADB_OK) {
             break;
         }
+    }
     }
 
     stream_release(stream);
@@ -1196,6 +1220,8 @@ cadb_err_t cadb_stream_poll_packet(cadb_stream_t *stream, uint32_t timeout_ms,
     }
     deadline = deadline_from_now(timeout_ms);
 
+    {
+        bool timeout_rechecked = false;
     for (;;) {
         spin_lock(&adb->lock);
         if (stream->queue_head != NULL) {
@@ -1227,9 +1253,15 @@ cadb_err_t cadb_stream_poll_packet(cadb_stream_t *stream, uint32_t timeout_ms,
         spin_unlock(&adb->lock);
 
         err = wait_step(adb, deadline, cancel);
+        if (err == CADB_ERR_TIMEOUT && !timeout_rechecked) {
+            timeout_rechecked = true;
+            err = CADB_OK;
+            continue;
+        }
         if (err != CADB_OK) {
             break;
         }
+    }
     }
 
     stream_release(stream);

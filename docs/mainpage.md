@@ -18,6 +18,10 @@ public headers:
 - `<cadb/pairing.h>` — optional wireless-debugging pairing protocol layer
 - `<cadb/types.h>`, `<cadb/version.h>`, `<cadb/export.h>`
 
+The same core also ships as the single-binary `cadb` command line tool
+(connect, shell, exec, push/pull/stat/list, APK and split-APK install,
+TCP port forwarding); see [cli.md](cli.md).
+
 Versioning and compatibility rules are in
 [api-stability.md](api-stability.md). The exact exported symbol surface is
 listed in `api-symbols.txt` / `api-symbols-pairing.txt` and enforced by CI.

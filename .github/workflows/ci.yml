@@ -260,3 +260,21 @@ jobs:
         run: swift test
       - name: Build for iOS Simulator
         run: xcodebuild build -scheme Cadb -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
+
+  kotlin:
+    name: Kotlin/Android (Ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Build AAR and run unit tests
+        working-directory: bindings/kotlin
+        run: |
+          export JAVA_HOME=$JAVA_HOME_17_X64
+          chmod +x ./gradlew
+          ./gradlew :cadb-android:assembleRelease :cadb-android:testReleaseUnitTest :cadb-android:publishToMavenLocal --no-daemon
+      - name: Upload AAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: cadb-android-aar
+          path: bindings/kotlin/cadb-android/build/outputs/aar/*.aar

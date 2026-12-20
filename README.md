@@ -29,7 +29,7 @@ flowchart LR
 - **Build complete device workflows** — Shell v2, progress-reporting SYNC push/pull with stat/list, APK and split APK (install-multiple) install, installed-app queries, app uninstall/enable/disable, device queries, key events, text input, and single-connection TCP port forwarding are available through one C ABI.
 - **Own timeouts and cancellation** — network operations accept timeouts and a thread-safe cancellation token; transports are injectable for platform integration and tests.
 
-Use cadb from **C/C++, Swift/Objective-C, Android JNI, Flutter/Dart FFI, React Native native modules, Rust, or Python**. Swift has an official Swift Package Manager binding (see below); the other language examples include the required bridge/FFI layer and are integration starting points, not zero-setup bindings.
+Use cadb from **C/C++, Swift/Objective-C, Android JNI, Flutter/Dart FFI, React Native native modules, Rust, or Python**. Swift and Kotlin/Android have official bindings (see below); the other language examples include the required bridge/FFI layer and are integration starting points, not zero-setup bindings.
 
 ### Swift (Swift Package Manager)
 
@@ -40,6 +40,18 @@ type-safe async wrapper: connect, shell v2, SYNC push/pull/stat/list,
 APK and split-APK install, TCP streams and single-connection port
 forwarding, with Swift task cancellation wired to cadb cancellation
 tokens. See [bindings/swift/README.md](bindings/swift/README.md).
+
+### Kotlin/Android
+
+The Android library in `bindings/kotlin` builds the same C core into an
+AAR via `externalNativeBuild` CMake with a thin JNI shim, and exposes a
+coroutines API mirroring the Swift surface (connect, shell v2, SYNC
+push/pull/stat/list, APK and split-APK install, TCP streams and
+single-connection port forwarding). Maven Central coordinates
+`com.weenas:cadb-android` are configured; publication is pending the
+Central Portal account setup, so build from source or
+`publishToMavenLocal` for now. See
+[bindings/kotlin/README.md](bindings/kotlin/README.md).
 
 [Project website](https://cadb.weenas.com) · [Browse language samples](examples/languages/README.md) · [Quickstart](#quickstart-samples) · [Build and test](#building--testing)
 

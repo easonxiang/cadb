@@ -84,6 +84,17 @@ add_test(NAME cadb_test_api_surface
         -DSYSTEM_NAME=${CMAKE_SYSTEM_NAME}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/check_api_surface.cmake)
 
+# Transfer integration test: fake adbd with in-memory FS, tar/resume.
+if(CADB_WITH_POSIX_NET OR CADB_WITH_WINSOCK_NET)
+    cadb_add_test(cadb_test_transfer test_transfer.c)
+    if(WIN32)
+        target_link_libraries(cadb_test_transfer PRIVATE ws2_32)
+    else()
+        target_link_libraries(cadb_test_transfer PRIVATE pthread)
+    endif()
+    set_tests_properties(cadb_test_transfer PROPERTIES TIMEOUT 60)
+endif()
+
 # CLI integration test: fake adbd on loopback, cadb binary as subprocess.
 if(CADB_BUILD_CLI AND (CADB_WITH_POSIX_NET OR CADB_WITH_WINSOCK_NET))
     cadb_add_test(cadb_test_cli test_cli.c)

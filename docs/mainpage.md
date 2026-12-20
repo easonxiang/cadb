@@ -11,6 +11,7 @@ public headers:
 - `<cadb/cadb.h>` — umbrella header
 - `<cadb/adb.h>` — session, streams, shell, exec
 - `<cadb/sync.h>` — SYNC push/pull/stat/list/remove
+- `<cadb/transfer.h>` — tar-streaming directory transfer, SYNC fallback, resumable files
 - `<cadb/task.h>` / `<cadb/apps.h>` — APK and split-APK install, app management tasks
 - `<cadb/discovery.h>` — IPv4 range TCP probing
 - `<cadb/forward.h>` — TCP streams and single-connection port forwarding

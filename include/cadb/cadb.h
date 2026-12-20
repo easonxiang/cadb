@@ -10,5 +10,6 @@
 #include "cadb/sync.h"
 #include "cadb/task.h"
 #include "cadb/discovery.h"
+#include "cadb/apps.h"
 
 #endif /* CADB_CADB_H */

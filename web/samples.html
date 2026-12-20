@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1016">
+  <link rel="icon" href="branding/favicon.svg" type="image/svg+xml">
+  <link rel="alternate icon" href="branding/favicon.ico" sizes="any">
+  <meta name="description" content="Authenticated CLI and language integration samples for the cadb C11 ADB client library.">
+  <link rel="canonical" href="https://cadb.weenas.com/samples.html">
+  <link rel="describedby" href="https://cadb.weenas.com/llms.txt">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="cadb">
+  <meta property="og:title" content="Samples — cadb">
+  <meta property="og:description" content="Authenticated CLI and language integration samples for the cadb C11 ADB client library.">
+  <meta property="og:url" content="https://cadb.weenas.com/samples.html">
+  <meta property="og:image" content="https://cadb.weenas.com/branding/cadb-logo-dark-512.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="512">
+  <meta property="og:image:height" content="512">
+  <meta property="og:image:alt" content="cadb C11 ADB client library logo">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://cadb.weenas.com/branding/cadb-logo-dark-512.png">
+
+  <title>Samples — cadb</title>
+  <link rel="stylesheet" href="styles.css?v=api-definitions-2">
+</head>
+<body class="quickstart-page">
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html" aria-label="cadb home">
+        <img class="brand-logo" src="branding/cadb-logo-dark.svg" alt="">
+        <span class="brand-name">cadb</span>
+      </a>
+      <nav class="main-nav" aria-label="Main navigation">
+        <a href="quick-start.html">Quick Start</a>
+        <a href="samples.html#authenticated-cli" aria-current="page">Samples</a>
+        <a href="api.html#overview">API</a>
+        <a href="index.html#architecture">Architecture</a>
+        <a href="index.html#comparison">Comparison</a>
+        <a href="index.html#scope">Scope</a>
+        <a href="index.html#ecosystem">Ecosystem</a>
+        <a class="nav-github" href="https://github.com/weenas/cadb" target="_blank" rel="noreferrer">GitHub <span aria-hidden="true">↗</span></a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="guide-hero" aria-labelledby="guide-title">
+      <div class="container">
+        <p class="eyebrow">Reference <span aria-hidden="true">/</span> v0.2.1</p>
+        <h1 id="guide-title">Samples<span class="accent">.</span></h1>
+        <p class="guide-lede">Runnable examples for authenticated devices and native language integrations.</p>
+        <div class="guide-facts"><span><i class="status-dot" aria-hidden="true"></i> C11</span><span>Authenticated CLI</span><span>C ABI / FFI</span><span>MIT License</span></div>
+      </div>
+    </section>
+
+    <div class="container quick-layout">
+      <aside class="quick-sidebar" aria-label="Sample contents">
+        <p class="sidebar-heading">On this page</p>
+        <nav aria-label="Sample sections">
+          <ol class="toc-list">
+            <li><a href="#authenticated-cli"><span>01</span> Authenticated CLI</a></li>
+            <li><a href="#language-integration"><span>02</span> Language integration</a></li>
+          </ol>
+        </nav>
+      </aside>
+
+      <article class="guide-content">
+        <section class="guide-section" id="authenticated-cli" aria-labelledby="authenticated-cli-title">
+          <p class="eyebrow">01 / AUTHENTICATED CLI</p>
+          <h2 id="authenticated-cli-title">Use the real-device CLI sample</h2>
+          <p><code>cadb_cli</code> is an optional OpenSSL-backed example for a secured Android or Android TV device. It loads a 2048-bit RSA PEM key from <code>CADB_KEY</code> or the usual <code>~/.android/adbkey</code> location. cadb itself does not load or store private keys.</p>
+
+          <h3 class="subheading">Build with OpenSSL</h3>
+          <p>Install OpenSSL 3 development files, then configure CMake with its package prefix if it is not in a standard search location:</p>
+          <div class="code-panel guide-code">
+            <div class="code-header"><div><span class="code-kind">SHELL</span><h3>macOS with Homebrew</h3></div></div>
+            <pre><code>cmake -S . -B build \
+  -DCMAKE_PREFIX_PATH="$(brew --prefix openssl@3)" \
+  -DCADB_BUILD_EXAMPLES=ON
+cmake --build build --parallel</code></pre>
+          </div>
+          <p>Other platforms can use their package manager's OpenSSL development package and pass the appropriate CMake prefix or toolchain settings.</p>
+
+          <h3 class="subheading">Run common commands</h3>
+          <div class="code-panel guide-code">
+            <div class="code-header"><div><span class="code-kind">SHELL</span><h3>CLI examples</h3></div></div>
+            <pre><code># Check the key fingerprint
+./build/examples/cadb_cli --key-check
+
+# Query device properties
+./build/examples/cadb_cli 192.168.1.80 5555 info
+
+# Run a shell command
+./build/examples/cadb_cli 192.168.1.80 5555 shell \
+  "getprop ro.product.model"
+
+# Push a file, or push and install an APK
+./build/examples/cadb_cli 192.168.1.80 5555 push ./app.apk \
+  /data/local/tmp/app.apk
+./build/examples/cadb_cli 192.168.1.80 5555 install ./app.apk</code></pre>
+          </div>
+
+          <h3 class="subheading">ADB AUTH signing detail</h3>
+          <p>Classic ADB sends a 20-byte SHA-1 digest in its <code>AUTH_TOKEN</code>. The signing callback must sign that digest directly as RSA PKCS#1 v1.5 <code>DigestInfo(SHA-1)</code>. Do not hash it a second time with <code>EVP_DigestSign</code>; the sample uses <code>EVP_PKEY_sign</code> with the SHA-1 signature metadata.</p>
+          <div class="guide-callout callout-amber"><span class="callout-mark" aria-hidden="true">!</span><p><strong>Protect the key.</strong> The sample reads a host key file for development. In a shipped mobile app, keep the key in Keychain/SecKey or Android Keystore and provide platform-owned signing callbacks. Do not copy private key material into cadb.</p></div>
+          <p>The full implementation is available in <a href="https://github.com/weenas/cadb/blob/main/examples/adb_cli.c" target="_blank" rel="noreferrer">examples/adb_cli.c</a>. This link is source code for inspection; the usage and protocol notes are documented here.</p>
+        </section>
+
+        <section class="guide-section" id="language-integration" aria-labelledby="language-integration-title">
+          <p class="eyebrow">02 / LANGUAGE INTEGRATION</p>
+          <h2 id="language-integration-title">Bridge the C ABI from your host language</h2>
+          <p>Language samples call a small example-only C facade that queries <code>ro.product.model</code> from an unauthenticated test endpoint. They show how each host crosses the C ABI; they are starting points, not complete applications or maintained language bindings.</p>
+
+          <h3 class="subheading">Choose a language sample</h3>
+          <p>Each example calls the same C facade. Select a host language to see how it crosses the C ABI:</p>
+          <div class="language-examples" data-language-tabs>
+            <div class="language-tabs" role="tablist" aria-label="Language samples">
+              <button class="language-tab" id="tab-java" type="button" role="tab" aria-controls="panel-java" aria-selected="true" hidden>Android / Java</button>
+              <button class="language-tab" id="tab-swift" type="button" role="tab" aria-controls="panel-swift" aria-selected="false" hidden>Swift</button>
+              <button class="language-tab" id="tab-objc" type="button" role="tab" aria-controls="panel-objc" aria-selected="false" hidden>Objective-C</button>
+              <button class="language-tab" id="tab-dart" type="button" role="tab" aria-controls="panel-dart" aria-selected="false" hidden>Flutter / Dart</button>
+              <button class="language-tab" id="tab-react-native" type="button" role="tab" aria-controls="panel-react-native" aria-selected="false" hidden>React Native</button>
+              <button class="language-tab" id="tab-rust" type="button" role="tab" aria-controls="panel-rust" aria-selected="false" hidden>Rust</button>
+              <button class="language-tab" id="tab-python" type="button" role="tab" aria-controls="panel-python" aria-selected="false" hidden>Python</button>
+              <button class="language-tab" id="tab-cpp" type="button" role="tab" aria-controls="panel-cpp" aria-selected="false" hidden>C++</button>
+            </div>
+
+            <section class="language-sample" id="panel-java" role="tabpanel" aria-labelledby="tab-java" data-language="java">
+              <div class="language-sample-heading"><span class="code-kind">JAVA · JNI</span><a href="https://github.com/weenas/cadb/tree/main/examples/languages/android" target="_blank" rel="noreferrer">View Android sources ↗</a></div>
+              <p class="language-sample-note">This is a complete minimal Activity. It runs the blocking JNI call on a worker, handles the bridge's <code>null</code> error result, and avoids updating a destroyed Activity. <code>NativeBridge.java</code> and the JNI/CMake sources are linked above.</p>
+              <pre><code>// MainActivity.java
+package com.example.cadb;
+
+import android.app.Activity;
+import android.os.Bundle;
+import android.widget.TextView;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public final class MainActivity extends Activity {
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private volatile boolean destroyed;
+    private TextView modelView;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        modelView = new TextView(this);
+        modelView.setText("Querying device...");
+        setContentView(modelView);
+
+        io.execute(() -&gt; {
+            String model = NativeBridge.queryModel(
+                "192.168.1.80", 5555);
+            if (!destroyed) {
+                runOnUiThread(() -&gt; {
+                    if (!destroyed) {
+                        modelView.setText(model != null
+                            ? model
+                            : "Query failed");
+                    }
+                });
+            }
+        });
+    }
+
+    @Override
+    protected void onDestroy() {
+        destroyed = true;
+        io.shutdownNow();
+        super.onDestroy();
+    }
+}</code></pre>
+              <p class="language-sample-note">Grant <code>android.permission.INTERNET</code>. This example facade uses an unauthenticated test endpoint; production code should map native errors explicitly and provide the app's ADB authentication callbacks.</p>
+            </section>
+
+            <section class="language-sample" id="panel-swift" role="tabpanel" aria-labelledby="tab-swift" data-language="swift">
+              <div class="language-sample-heading"><span class="code-kind">SWIFT · C ABI</span><a href="https://github.com/weenas/cadb/blob/main/examples/languages/swift/QueryModel.swift" target="_blank" rel="noreferrer">QueryModel.swift ↗</a></div>
+              <p class="language-sample-note">Expose the C facade through a bridging header and keep blocking work off the main actor.</p>
+              <pre><code>func queryModel(host: String, port: UInt16 = 5555)
+    -&gt; Result&lt;String, CadbSampleError&gt; {
+    var output = [CChar](repeating: 0, count: 256)
+    let status = host.withCString { cHost in
+        output.withUnsafeMutableBufferPointer { buffer in
+            cadb_sample_query_model(cHost, port, buffer.baseAddress!,
+                                    buffer.count)
+        }
+    }
+    guard status == 0 else { return .failure(.status(status)) }
+    return .success(String(cString: output))
+}</code></pre>
+            </section>
+
+            <section class="language-sample" id="panel-objc" role="tabpanel" aria-labelledby="tab-objc" data-language="c">
+              <div class="language-sample-heading"><span class="code-kind">OBJECTIVE-C · C ABI</span><a href="https://github.com/weenas/cadb/blob/main/examples/languages/objc/query_model.m" target="_blank" rel="noreferrer">query_model.m ↗</a></div>
+              <p class="language-sample-note">Convert between Foundation strings and UTF-8, and return the cadb status to the caller.</p>
+              <pre><code>NSString *CadbQueryModel(NSString *host, uint16_t port,
+                        int32_t *errorCode)
+{
+    const char *host_utf8 = host.UTF8String;
+    char model[256] = {0};
+    int32_t result = host_utf8 == NULL
+        ? CADB_ERR_INVALID_ARGUMENT
+        : cadb_sample_query_model(host_utf8, port, model, sizeof(model));
+
+    if (errorCode != NULL) *errorCode = result;
+    return result == CADB_OK ? [NSString stringWithUTF8String:model] : nil;
+}</code></pre>
+            </section>
+
+            <section class="language-sample" id="panel-dart" role="tabpanel" aria-labelledby="tab-dart" data-language="dart">
+              <div class="language-sample-heading"><span class="code-kind">FLUTTER · DART FFI</span><a href="https://github.com/weenas/cadb/blob/main/examples/languages/flutter/query_model.dart" target="_blank" rel="noreferrer">query_model.dart ↗</a></div>
+              <p class="language-sample-note">Bind the exported C function with FFI and free both native allocations after the call.</p>
+              <pre><code>String queryModel(String host, {int port = 5555}) {
+  final nativeHost = host.toNativeUtf8();
+  final output = calloc&lt;Uint8&gt;(256);
+  try {
+    final status = _query(nativeHost, port, output, 256);
+    if (status != 0) throw StateError('cadb error: $status');
+    return output.cast&lt;Utf8&gt;().toDartString();
+  } finally {
+    calloc.free(output);
+    calloc.free(nativeHost);
+  }
+}</code></pre>
+            </section>
+
+            <section class="language-sample" id="panel-react-native" role="tabpanel" aria-labelledby="tab-react-native" data-language="typescript">
+              <div class="language-sample-heading"><span class="code-kind">REACT NATIVE · TS</span><a href="https://github.com/weenas/cadb/blob/main/examples/languages/react-native/query_model.ts" target="_blank" rel="noreferrer">query_model.ts ↗</a></div>
+              <p class="language-sample-note">Keep the ADB call in a native module and expose an asynchronous typed result to JavaScript.</p>
+              <pre><code>import { NativeModules } from 'react-native';
+
+type CadbNativeModule = {
+  queryModel(host: string, port: number): Promise&lt;string&gt;;
+};
+
+const Cadb = NativeModules.Cadb as CadbNativeModule;
+
+export async function queryModel(host: string, port = 5555): Promise&lt;string&gt; {
+  return Cadb.queryModel(host, port);
+}</code></pre>
+            </section>
+
+            <section class="language-sample" id="panel-rust" role="tabpanel" aria-labelledby="tab-rust" data-language="rust">
+              <div class="language-sample-heading"><span class="code-kind">RUST · FFI</span><a href="https://github.com/weenas/cadb/blob/main/examples/languages/rust/query_model.rs" target="_blank" rel="noreferrer">query_model.rs ↗</a></div>
+              <p class="language-sample-note">Keep the unsafe FFI call narrow, validate input strings, and return a Rust <code>Result</code>.</p>
+              <pre><code>fn query_model(host: &amp;str, port: u16) -&gt; Result&lt;String, i32&gt; {
+    let host = CString::new(host).map_err(|_| 1)?;
+    let mut output = [0 as c_char; 256];
+    let status = unsafe {
+        cadb_sample_query_model(host.as_ptr(), port,
+                                output.as_mut_ptr(), output.len())
+    };
+    if status != 0 { return Err(status); }
+    let model = unsafe { CStr::from_ptr(output.as_ptr()) };
+    Ok(model.to_string_lossy().into_owned())
+}</code></pre>
+            </section>
+
+            <section class="language-sample" id="panel-python" role="tabpanel" aria-labelledby="tab-python" data-language="python">
+              <div class="language-sample-heading"><span class="code-kind">PYTHON · CTYPES</span><a href="https://github.com/weenas/cadb/blob/main/examples/languages/python/query_model.py" target="_blank" rel="noreferrer">query_model.py ↗</a></div>
+              <p class="language-sample-note">Declare exact C argument types before calling a shared library through <code>ctypes</code>.</p>
+              <pre><code>output = ctypes.create_string_buffer(256)
+status = query_model(b"192.168.1.80", 5555, output, len(output))
+if status != 0:
+    raise RuntimeError(f"cadb error: {status}")
+print(output.value.decode("utf-8"))</code></pre>
+            </section>
+
+            <section class="language-sample" id="panel-cpp" role="tabpanel" aria-labelledby="tab-cpp" data-language="cpp">
+              <div class="language-sample-heading"><span class="code-kind">C++ · C ABI</span><a href="https://github.com/weenas/cadb/blob/main/examples/languages/cpp/query_model.cpp" target="_blank" rel="noreferrer">query_model.cpp ↗</a></div>
+              <p class="language-sample-note">Call the C facade from C++ and handle its stable integer error result.</p>
+              <pre><code>std::array&lt;char, 256&gt; model{};
+const auto result = cadb_sample_query_model(
+    "192.168.1.80", 5555, model.data(), model.size());
+if (result != 0) {
+    std::cerr &lt;&lt; "cadb error: " &lt;&lt; result &lt;&lt; '\n';
+    return 1;
+}
+std::cout &lt;&lt; model.data() &lt;&lt; '\n';</code></pre>
+            </section>
+          </div>
+
+          <p>The examples use the built-in POSIX transport, enabled by default on macOS, Linux, Android, and iOS. Static linking is usually simplest for iOS and Android JNI; Dart FFI and Python <code>ctypes</code> need shared libraries and the correct platform loader paths.</p>
+
+          <h3 class="subheading">Native mobile integration</h3>
+          <p>For Android, add cadb to the Gradle app's native CMake project and link the JNI library against <code>cadb::cadb</code>. For iOS, build device and simulator archives separately and combine them into an XCFramework. In both cases, run ADB networking off the UI thread.</p>
+          <p>The language examples all use an unauthenticated endpoint. For secured devices, implement <code>cadb_auth_provider_t</code> with platform key storage and supply a TLS-capable <code>cadb_net_ops_t</code> transport when needed. See the <a href="quick-start.html#authentication">Quick Start authentication guide</a> and <a href="quick-start.html#transport">transport and cancellation guide</a>.</p>
+          <p>Browse the complete sample sources in <a href="https://github.com/weenas/cadb/tree/main/examples/languages" target="_blank" rel="noreferrer">examples/languages</a>; the sample behavior and platform caveats are summarized here; see the API reference for exact public contracts.</p>
+        </section>
+
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-main">
+      <a class="brand footer-brand" href="index.html" aria-label="cadb home"><img class="brand-logo" src="branding/cadb-logo-dark.svg" alt=""></a>
+      <p>A small C11 ADB client library. Built for direct device connections.</p>
+      <nav class="footer-nav" aria-label="Footer navigation">
+        <a href="https://github.com/weenas/cadb/blob/main/LICENSE">MIT License</a>
+        <a href="api.html#overview">API</a>
+        <a href="index.html">Home</a>
+        <a href="https://github.com/weenas/cadb/issues">Issues</a>
+        <a href="https://github.com/weenas/cadb">GitHub <span aria-hidden="true">↗</span></a>
+      </nav>
+    </div>
+    <div class="container footer-bottom"><span>© cadb contributors</span><span>Pure C11 <span aria-hidden="true">·</span> MIT <span aria-hidden="true">·</span> v0.2.1</span></div>
+  </footer>
+  <script>
+    // Lightweight syntax colors; all examples remain readable without JavaScript.
+    const cmakeKeywords = new Set("add_executable add_library add_subdirectory cmake_minimum_required include project target_link_libraries FetchContent_Declare FetchContent_MakeAvailable find_package".split(" "));
+    const languageKeywords = new Set("async await const export fn func function let mut unsafe use pub return if else for while class type interface import from final try catch throw new return Result String int void char auto const var static public private null true false".split(" "));
+    const tokenPattern = /(\/\*[\s\S]*?\*\/|\/\/[^\n]*|#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b(?:0[xX][\da-fA-F]+|\d+(?:\.\d+)?)(?:[uUlLfF]+)?\b|\b[A-Za-z_][A-Za-z_\d]*\b|\$[A-Za-z_][A-Za-z_\d]*|--?[A-Za-z][\w-]*)/g;
+    document.querySelectorAll(".guide-code pre code, .language-sample pre code").forEach((code) => {
+      const language = code.closest(".language-sample")?.dataset.language ?? code.closest(".guide-code").querySelector(".code-kind").textContent.trim().toLowerCase();
+      const source = code.textContent;
+      const fragment = document.createDocumentFragment();
+      let last = 0;
+      for (const match of source.matchAll(tokenPattern)) {
+        const token = match[0];
+        const start = match.index;
+        if (start > last) fragment.append(source.slice(last, start));
+        let kind = "";
+        if (/^(\/\*|\/\/)/.test(token) || (token.startsWith("#") && language !== "c")) kind = "comment";
+        else if (token.startsWith("#") && language === "c") kind = "keyword";
+        else if (/^["']/.test(token)) kind = "string";
+        else if (/^\d/.test(token)) kind = "number";
+        else if (language === "cmake" && cmakeKeywords.has(token)) kind = "function";
+        else if (/^CADB_[A-Z0-9_]+$/.test(token)) kind = "constant";
+        else if (languageKeywords.has(token)) kind = "keyword";
+        else if (/^[A-Za-z_][A-Za-z_\d]*$/.test(token) && source.slice(start + token.length).match(/^\s*\(/)) kind = "function";
+        else if (language === "shell" && /^--?/.test(token)) kind = "flag";
+        else if (language === "shell" && source.slice(source.lastIndexOf("\n", start - 1) + 1, start).trim() === "") kind = "command";
+        if (kind) {
+          const span = document.createElement("span");
+          span.className = `syntax-${kind}`;
+          span.textContent = token;
+          fragment.append(span);
+        } else fragment.append(token);
+        last = start + token.length;
+      }
+      fragment.append(source.slice(last));
+      code.replaceChildren(fragment);
+    });
+
+    document.querySelectorAll("[data-language-tabs]").forEach((widget) => {
+      const tabs = [...widget.querySelectorAll('[role="tab"]')];
+      const panels = [...widget.querySelectorAll('[role="tabpanel"]')];
+      if (!tabs.length || tabs.length !== panels.length) return;
+      widget.classList.add("tabs-enabled");
+      const activate = (index, focus = false) => {
+        tabs.forEach((tab, current) => {
+          const selected = current === index;
+          tab.hidden = false;
+          tab.setAttribute("aria-selected", String(selected));
+          tab.tabIndex = selected ? 0 : -1;
+          panels[current].hidden = !selected;
+        });
+        if (focus) tabs[index].focus();
+      };
+      activate(Math.max(0, tabs.findIndex((tab) => tab.getAttribute("aria-selected") === "true")));
+      tabs.forEach((tab, index) => {
+        tab.addEventListener("click", () => activate(index));
+        tab.addEventListener("keydown", (event) => {
+          let next = index;
+          if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+          else if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
+          else if (event.key === "Home") next = 0;
+          else if (event.key === "End") next = tabs.length - 1;
+          else return;
+          event.preventDefault();
+          activate(next, true);
+        });
+      });
+    });
+  </script>
+</body>
+</html>

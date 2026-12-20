@@ -15,6 +15,7 @@ typedef struct mock_net {
     uint32_t pending_close_local;
     uint32_t pending_close_remote;
     uint32_t last_timeout_ms;
+    unsigned receive_calls;
     int emit_shell_data;
 } mock_net_t;
 
@@ -97,6 +98,7 @@ static cadb_err_t mock_receive(void *ctx, cadb_socket_t handle, uint8_t *buffer,
     (void)handle;
     (void)cancel;
     m->last_timeout_ms = ms;
+    m->receive_calls++;
     if (n == 0u) {
         return CADB_ERR_IO;
     }
@@ -146,6 +148,12 @@ static void test_stale_close_small_read_and_exec(void)
     assert(strstr(cadb_get_peer_banner(adb), "TestTV") != NULL);
 
     assert(cadb_open_stream(adb, "sync:", NULL, &stream) == CADB_OK);
+    {
+        cadb_stream_t *second_stream = NULL;
+        assert(cadb_open_stream(adb, "shell:busy", NULL, &second_stream) ==
+               CADB_ERR_BUSY);
+        assert(second_stream == NULL);
+    }
     cadb_stream_close(stream);
 
     /* Peer's delayed CLSE arrives after next OPEN was sent. */
@@ -158,6 +166,10 @@ static void test_stale_close_small_read_and_exec(void)
     {
         uint8_t small[1000];
         size_t total = 0;
+        size_t got = 123u;
+        unsigned receive_calls = mock.receive_calls;
+        assert(cadb_stream_read(stream, NULL, 0u, &got, NULL) == CADB_OK);
+        assert(got == 0u && mock.receive_calls == receive_calls);
         for (;;) {
             size_t got = 0;
             assert(cadb_stream_read(stream, small, sizeof(small), &got, NULL) ==

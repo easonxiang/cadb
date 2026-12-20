@@ -2,6 +2,7 @@
 #undef NDEBUG
 #define _POSIX_C_SOURCE 200809L
 #include "cadb/sync.h"
+#include "cadb/task.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -25,6 +26,23 @@ typedef struct mock_peer {
     uint32_t pending_command;
     uint32_t pending_arg0;
     uint32_t pending_arg1;
+    char service[256];
+    size_t service_length;
+    uint64_t current_file_bytes;
+    size_t task_progress_calls;
+    uint64_t task_progress_id;
+    cadb_progress_t last_progress;
+    cadb_err_t progress_error;
+    uint32_t install_exit_code;
+    char install_output[64];
+    size_t install_output_length;
+    uint32_t cleanup_exit_code;
+    size_t cleanup_attempts;
+    cadb_task_stage_t task_stages[16];
+    cadb_task_state_t task_states[16];
+    cadb_err_t task_cleanup_results[16];
+    uint64_t task_update_ids[16];
+    size_t task_update_count;
 } mock_peer_t;
 
 static void queue_packet(mock_peer_t *peer, uint32_t command, uint32_t arg0,
@@ -62,7 +80,15 @@ static void consume_sync_records(mock_peer_t *peer)
                           ((uint32_t)peer->sync_record[5] << 8) |
                           ((uint32_t)peer->sync_record[6] << 16) |
                           ((uint32_t)peer->sync_record[7] << 24);
-        size_t record_length = 8u + (size_t)length;
+        size_t record_length;
+
+        /* DONE has no payload: its size field is the file size, not a
+           payload length, so the record is exactly 8 bytes. */
+        if (memcmp(peer->sync_record, "DONE", 4) == 0) {
+            record_length = 8u;
+        } else {
+            record_length = 8u + (size_t)length;
+        }
         assert(record_length <= sizeof(peer->sync_record));
         if (peer->sync_length < record_length) {
             return;
@@ -70,6 +96,7 @@ static void consume_sync_records(mock_peer_t *peer)
         if (memcmp(peer->sync_record, "DATA", 4) == 0) {
             peer->data_chunks++;
             peer->total_data_bytes += length;
+            peer->current_file_bytes += length;
             if (length > peer->max_data_chunk) {
                 peer->max_data_chunk = length;
             }
@@ -78,13 +105,86 @@ static void consume_sync_records(mock_peer_t *peer)
             }
         } else if (memcmp(peer->sync_record, "DONE", 4) == 0) {
             static const uint8_t reply[8] = {'O', 'K', 'A', 'Y', 0, 0, 0, 0};
+
+            assert(length == (uint32_t)peer->current_file_bytes);
             queue_packet(peer, CADB_CMD_WRTE, peer->remote_id, peer->local_id,
                          reply, sizeof(reply));
+            peer->current_file_bytes = 0u;
         }
         memmove(peer->sync_record, peer->sync_record + record_length,
                 peer->sync_length - record_length);
         peer->sync_length -= record_length;
     }
+}
+
+static void queue_shell_result(mock_peer_t *peer, uint32_t remote_id,
+                               uint32_t local_id, uint32_t exit_code,
+                               const char *output, size_t output_length)
+{
+    uint8_t record[5u + 64u];
+    uint8_t exit_record[6] = {3u, 1u, 0u, 0u, 0u, 0u};
+
+    assert(output_length <= 64u);
+    record[0] = 1u;
+    record[1] = (uint8_t)output_length;
+    record[2] = (uint8_t)(output_length >> 8);
+    record[3] = (uint8_t)(output_length >> 16);
+    record[4] = (uint8_t)(output_length >> 24);
+    if (output_length > 0u) {
+        memcpy(record + 5u, output, output_length);
+        queue_packet(peer, CADB_CMD_WRTE, remote_id, local_id, record,
+                     (uint32_t)(5u + output_length));
+    }
+    exit_record[5] = (uint8_t)exit_code;
+    queue_packet(peer, CADB_CMD_WRTE, remote_id, local_id, exit_record,
+                 sizeof(exit_record));
+    queue_packet(peer, CADB_CMD_CLSE, remote_id, local_id, NULL, 0u);
+}
+
+static void complete_open(mock_peer_t *peer, uint32_t local_id)
+{
+    peer->local_id = local_id;
+    peer->remote_id++;
+    queue_packet(peer, CADB_CMD_OKAY, peer->remote_id, peer->local_id, NULL,
+                 0u);
+    peer->service[peer->service_length] = '\0';
+    if (strcmp(peer->service, "sync:") == 0) {
+        peer->current_file_bytes = 0u;
+    } else if (strncmp(peer->service, "shell,v2:pm install", 19u) == 0) {
+        queue_shell_result(peer, peer->remote_id, peer->local_id,
+                           peer->install_exit_code, peer->install_output,
+                           peer->install_output_length);
+    } else if (strncmp(peer->service, "shell,v2:rm -f -- ", 18u) == 0) {
+        peer->cleanup_attempts++;
+        queue_shell_result(peer, peer->remote_id, peer->local_id,
+                           peer->cleanup_exit_code, NULL, 0u);
+    } else if (strncmp(peer->service, "shell:", 6u) == 0) {
+        queue_packet(peer, CADB_CMD_CLSE, peer->remote_id, peer->local_id,
+                     NULL, 0u);
+    }
+}
+
+static cadb_err_t capture_task_progress(void *context, uint64_t task_id,
+                                       const cadb_progress_t *progress)
+{
+    mock_peer_t *peer = context;
+    peer->task_progress_calls++;
+    peer->task_progress_id = task_id;
+    peer->last_progress = *progress;
+    return peer->progress_error;
+}
+
+static void capture_task_update(void *context, const cadb_task_info_t *task)
+{
+    mock_peer_t *peer = context;
+    size_t index = peer->task_update_count;
+
+    assert(index < sizeof(peer->task_stages) / sizeof(peer->task_stages[0]));
+    peer->task_stages[index] = task->stage;
+    peer->task_states[index] = task->state;
+    peer->task_cleanup_results[index] = task->cleanup_result;
+    peer->task_update_ids[index] = task->task_id;
+    peer->task_update_count++;
 }
 
 static cadb_err_t mock_send(void *context, cadb_socket_t handle,
@@ -112,6 +212,11 @@ static cadb_err_t mock_send(void *context, cadb_socket_t handle,
                 consume_sync_records(peer);
             }
         } else {
+            if (peer->pending_command == CADB_CMD_OPEN) {
+                assert(peer->service_length + length < sizeof(peer->service));
+                memcpy(peer->service + peer->service_length, data, length);
+                peer->service_length += length;
+            }
             peer->pending_payload_length -= (uint32_t)length;
             if (peer->pending_payload_length == 0u &&
                 peer->pending_command == CADB_CMD_CNXN) {
@@ -119,10 +224,7 @@ static cadb_err_t mock_send(void *context, cadb_socket_t handle,
                              NULL, 0u);
             } else if (peer->pending_payload_length == 0u &&
                        peer->pending_command == CADB_CMD_OPEN) {
-                peer->local_id = peer->pending_arg0;
-                peer->remote_id++;
-                queue_packet(peer, CADB_CMD_OKAY, peer->remote_id,
-                             peer->local_id, NULL, 0u);
+                complete_open(peer, peer->pending_arg0);
             }
         }
         return CADB_OK;
@@ -140,6 +242,8 @@ static cadb_err_t mock_send(void *context, cadb_socket_t handle,
         if (packet.command == CADB_CMD_WRTE) {
             peer->local_id = packet.arg0;
             peer->remote_id = packet.arg1;
+        } else if (packet.command == CADB_CMD_OPEN) {
+            peer->service_length = 0u;
         }
         return CADB_OK;
     }
@@ -147,10 +251,8 @@ static cadb_err_t mock_send(void *context, cadb_socket_t handle,
         queue_packet(peer, CADB_CMD_CNXN, CADB_PROTOCOL_VERSION, 4096u, NULL,
                      0u);
     } else if (packet.command == CADB_CMD_OPEN) {
-        peer->local_id = packet.arg0;
-        peer->remote_id++;
-        queue_packet(peer, CADB_CMD_OKAY, peer->remote_id, peer->local_id, NULL,
-                     0u);
+        peer->service_length = 0u;
+        complete_open(peer, packet.arg0);
     }
     return CADB_OK;
 }
@@ -197,7 +299,14 @@ static void check_file_size(size_t size, size_t expected_chunks)
     cadb_net_t *net = NULL;
     cadb_t *adb = NULL;
     cadb_sync_t *sync = NULL;
+    cadb_task_config_t task_config = {0};
+    cadb_task_runner_t *runner = NULL;
+    cadb_install_apk_request_t install_request = {0};
+    cadb_task_info_t task = {0};
     char path[] = "/tmp/cadb-sync-boundary-XXXXXX";
+    char install_output[16];
+    size_t install_output_length = 0u;
+    bool install_output_truncated = false;
     int file = mkstemp(path);
     uint8_t data[65537];
     size_t written = 0;
@@ -222,6 +331,17 @@ static void check_file_size(size_t size, size_t expected_chunks)
     sync_config.adb = adb;
     sync_config.chunk_size = CADB_SYNC_MAX_CHUNK_SIZE;
     assert(cadb_sync_create(&sync_config, &sync) == CADB_OK);
+    assert(cadb_sync_push_file(sync, path, "/data/local/tmp/../bad.apk",
+                               0644u, NULL) == CADB_ERR_INVALID_ARGUMENT);
+    assert(cadb_sync_push_file(sync, path, "/data/local/tmp/a,b.apk", 0644u,
+                               NULL) == CADB_ERR_INVALID_ARGUMENT);
+    assert(cadb_sync_push_file(sync, path, "/data/local/tmp/./bad.apk",
+                               0644u, NULL) == CADB_ERR_INVALID_ARGUMENT);
+    assert(cadb_sync_push_file(sync, path, "/", 0644u, NULL) ==
+           CADB_ERR_INVALID_ARGUMENT);
+    assert(cadb_sync_push_file(sync, path, "relative.apk", 0644u, NULL) ==
+           CADB_ERR_INVALID_ARGUMENT);
+    assert(peer.data_chunks == 0u);
     assert(cadb_sync_push_file(sync, path, "/data/local/tmp/test.apk", 0644u,
                                NULL) == CADB_OK);
     assert(peer.data_chunks == expected_chunks);
@@ -234,6 +354,103 @@ static void check_file_size(size_t size, size_t expected_chunks)
         assert(peer.max_data_chunk == CADB_SYNC_MAX_CHUNK_SIZE);
         assert(peer.min_data_chunk == 1u);
     }
+
+    task_config.adb = adb;
+    task_config.sync = sync;
+    task_config.progress = capture_task_progress;
+    task_config.progress_context = &peer;
+    task_config.update = capture_task_update;
+    assert(cadb_task_runner_create(&task_config, &runner) == CADB_OK);
+    install_request.local_apk_path = path;
+    install_request.remote_temp_path = "/data/local/tmp/task-test.apk";
+    install_request.install_output = install_output;
+    install_request.install_output_capacity = 4u;
+    install_request.install_output_length = &install_output_length;
+    install_request.install_output_truncated = &install_output_truncated;
+    (void)snprintf(peer.install_output, sizeof(peer.install_output),
+                   "Success\n");
+    peer.install_output_length = strlen(peer.install_output);
+    assert(cadb_task_install_apk(runner, &install_request, NULL, &task) ==
+           CADB_OK);
+    assert(task.state == CADB_TASK_SUCCEEDED);
+    assert(task.stage == CADB_TASK_STAGE_COMPLETE);
+    assert(task.cleanup_result == CADB_OK);
+    assert(peer.cleanup_attempts == 1u);
+    assert(peer.task_update_count == 4u);
+    assert(peer.task_stages[0] == CADB_TASK_STAGE_FILE_TRANSFER);
+    assert(peer.task_stages[1] == CADB_TASK_STAGE_INSTALL_COMMAND);
+    assert(peer.task_stages[2] == CADB_TASK_STAGE_CLEANUP);
+    assert(peer.task_stages[3] == CADB_TASK_STAGE_COMPLETE);
+    assert(peer.task_states[0] == CADB_TASK_RUNNING);
+    assert(peer.task_states[3] == CADB_TASK_SUCCEEDED);
+    assert(peer.task_update_ids[0] == task.task_id &&
+           peer.task_update_ids[3] == task.task_id);
+    assert(task.task_id > 0u);
+    assert(install_output_length == 3u);
+    assert(strcmp(install_output, "Suc") == 0);
+    assert(install_output_truncated);
+    if (size > 0u) {
+        assert(peer.task_progress_calls > 0u);
+        assert(peer.task_progress_id == task.task_id);
+        assert(peer.last_progress.completed_bytes == size);
+        assert(peer.last_progress.total_bytes == size);
+        assert(peer.last_progress.percent == 100u);
+    }
+
+    if (size > 0u) {
+        peer.progress_error = CADB_ERR_CANCELLED;
+        peer.cleanup_exit_code = 1u;
+        peer.task_update_count = 0u;
+        memset(&task, 0, sizeof(task));
+        assert(cadb_task_install_apk(runner, &install_request, NULL, &task) ==
+               CADB_ERR_CANCELLED);
+        assert(task.state == CADB_TASK_CANCELLED);
+        assert(task.stage == CADB_TASK_STAGE_FILE_TRANSFER);
+        assert(task.result == CADB_ERR_CANCELLED);
+        assert(task.cleanup_result == CADB_ERR_COMMAND_FAILED);
+        assert(peer.task_update_count == 3u);
+        assert(peer.task_stages[0] == CADB_TASK_STAGE_FILE_TRANSFER);
+        assert(peer.task_stages[1] == CADB_TASK_STAGE_CLEANUP);
+        assert(peer.task_stages[2] == CADB_TASK_STAGE_FILE_TRANSFER);
+        assert(peer.task_cleanup_results[2] == CADB_ERR_COMMAND_FAILED);
+        assert(peer.task_progress_id == task.task_id);
+
+        peer.progress_error = CADB_OK;
+        peer.cleanup_exit_code = 0u;
+        peer.install_exit_code = 1u;
+        (void)snprintf(peer.install_output, sizeof(peer.install_output),
+                       "Failure");
+        peer.install_output_length = strlen(peer.install_output);
+        install_request.install_output_capacity = sizeof(install_output);
+        peer.task_update_count = 0u;
+        memset(&task, 0, sizeof(task));
+        assert(cadb_task_install_apk(runner, &install_request, NULL, &task) ==
+               CADB_ERR_INSTALL);
+        assert(task.state == CADB_TASK_FAILED);
+        assert(task.stage == CADB_TASK_STAGE_INSTALL_COMMAND);
+        assert(task.cleanup_result == CADB_OK);
+        assert(strcmp(install_output, "Failure") == 0);
+        assert(install_output_length == strlen("Failure"));
+        assert(!install_output_truncated);
+
+        peer.install_exit_code = 0u;
+        peer.cleanup_exit_code = 1u;
+        peer.task_update_count = 0u;
+        memset(&task, 0, sizeof(task));
+        assert(cadb_task_install_apk(runner, &install_request, NULL, &task) ==
+               CADB_ERR_COMMAND_FAILED);
+        assert(task.state == CADB_TASK_FAILED);
+        assert(task.stage == CADB_TASK_STAGE_CLEANUP);
+        assert(task.result == CADB_ERR_COMMAND_FAILED);
+        assert(task.cleanup_result == CADB_ERR_COMMAND_FAILED);
+        assert(peer.task_update_count == 4u);
+        assert(peer.task_stages[2] == CADB_TASK_STAGE_CLEANUP);
+        assert(peer.task_stages[3] == CADB_TASK_STAGE_CLEANUP);
+        assert(peer.task_states[3] == CADB_TASK_FAILED);
+        assert(peer.task_cleanup_results[3] == CADB_ERR_COMMAND_FAILED);
+    }
+
+    cadb_task_runner_destroy(runner);
 
     cadb_sync_destroy(sync);
     cadb_destroy(adb);

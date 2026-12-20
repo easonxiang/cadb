@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1016">
+  <link rel="icon" href="branding/favicon.svg" type="image/svg+xml">
+  <link rel="alternate icon" href="branding/favicon.ico" sizes="any">
+  <meta name="description" content="Build cadb, connect to an Android device over TCP, and integrate the C11 API. Includes authentication, transport, and troubleshooting notes.">
+  <link rel="canonical" href="https://cadb.weenas.com/quick-start.html">
+  <link rel="describedby" href="https://cadb.weenas.com/llms.txt">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="cadb">
+  <meta property="og:title" content="Quick Start — cadb">
+  <meta property="og:description" content="Build cadb, connect to an Android device over TCP, and integrate the C11 API. Includes authentication, transport, and troubleshooting notes.">
+  <meta property="og:url" content="https://cadb.weenas.com/quick-start.html">
+  <meta property="og:image" content="https://cadb.weenas.com/branding/cadb-logo-dark-512.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="512">
+  <meta property="og:image:height" content="512">
+  <meta property="og:image:alt" content="cadb C11 ADB client library logo">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://cadb.weenas.com/branding/cadb-logo-dark-512.png">
+
+  <title>Quick Start — cadb</title>
+  <link rel="stylesheet" href="styles.css?v=api-table-wrap-1">
+</head>
+<body class="quickstart-page">
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html" aria-label="cadb home">
+        <img class="brand-logo" src="branding/cadb-logo-dark.svg" alt="">
+        <span class="brand-name">cadb</span>
+      </a>
+      <nav class="main-nav" aria-label="Main navigation">
+        <a href="quick-start.html" aria-current="page">Quick Start</a>
+        <a href="samples.html#authenticated-cli">Samples</a>
+        <a href="api.html#overview">API</a>
+        <a href="index.html#architecture">Architecture</a>
+        <a href="index.html#comparison">Comparison</a>
+        <a href="index.html#scope">Scope</a>
+        <a href="index.html#ecosystem">Ecosystem</a>
+        <a class="nav-github" href="https://github.com/weenas/cadb" target="_blank" rel="noreferrer">GitHub <span aria-hidden="true">↗</span></a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="guide-hero" aria-labelledby="guide-title">
+      <div class="container">
+        <p class="eyebrow">Developer guide <span aria-hidden="true">/</span> v0.2.1</p>
+        <h1 id="guide-title">Quick Start<span class="accent">.</span></h1>
+        <p class="guide-lede">Build cadb, connect to a test device, and run your first shell command. Then wire the same C API into your own application.</p>
+        <div class="guide-facts"><span><i class="status-dot" aria-hidden="true"></i> C11</span><span>CMake ≥ 3.16</span><span>No adb server required</span><span>~10 minutes</span></div>
+      </div>
+    </section>
+
+    <div class="container quick-layout">
+      <aside class="quick-sidebar" aria-label="Article contents">
+        <p class="sidebar-heading">On this page</p>
+        <nav aria-label="Quick Start sections">
+          <ol class="toc-list">
+            <li><a href="#overview"><span>00</span> What you'll build</a></li>
+            <li><a href="#requirements"><span>01</span> Requirements</a></li>
+            <li><a href="#build"><span>02</span> Build cadb</a></li>
+            <li><a href="#device"><span>03</span> Prepare a device</a></li>
+            <li><a href="#run-sample"><span>04</span> Run the sample</a></li>
+            <li><a href="#integrate"><span>05</span> Integrate with CMake</a></li>
+            <li><a href="#authentication"><span>06</span> Add authentication</a></li>
+            <li><a href="#transport"><span>07</span> TLS &amp; cancellation</a></li>
+            <li><a href="#troubleshooting"><span>08</span> Troubleshooting</a></li>
+            <li><a href="#next-steps"><span>09</span> Next steps</a></li>
+          </ol>
+        </nav>
+      </aside>
+
+      <article class="guide-content">
+        <section class="guide-section" id="overview" aria-labelledby="overview-title">
+          <p class="eyebrow">00 / Overview</p>
+          <h2 id="overview-title">What you'll build</h2>
+          <p>You'll compile the cadb library and its example program, connect directly to an Android Debug Bridge daemon (<code>adbd</code>) over TCP, then run a shell command. The complete example owns the TCP socket and releases every resource on exit.</p>
+          <div class="guide-callout"><span class="callout-mark" aria-hidden="true">i</span><p><strong>Start with an unauthenticated development endpoint.</strong> The zero-dependency sample deliberately does not implement RSA AUTH, TLS, wireless pairing, or device discovery. Later sections explain how the host app supplies those platform features.</p></div>
+        </section>
+
+        <section class="guide-section" id="requirements" aria-labelledby="requirements-title">
+          <p class="eyebrow">01 / Requirements</p>
+          <h2 id="requirements-title">Set up your build environment</h2>
+          <ul class="check-list">
+            <li>A C11 compiler: Clang, GCC, or MSVC.</li>
+            <li>CMake 3.16 or newer.</li>
+            <li>A reachable Android device or emulator with an ADB TCP endpoint.</li>
+            <li>For secured devices, an application-provided signing callback; see <a href="#authentication">Add authentication</a>.</li>
+          </ul>
+          <p>The built-in network backend supports POSIX platforms such as macOS, Linux, Android, and iOS. Other platforms can supply a custom <code>cadb_net_ops_t</code> transport.</p>
+        </section>
+
+        <section class="guide-section" id="build" aria-labelledby="build-title">
+          <p class="eyebrow">02 / Build</p>
+          <h2 id="build-title">Build and check cadb</h2>
+          <p>From a cadb checkout, configure the library, examples, and tests, then compile and run the test suite:</p>
+          <div class="code-panel guide-code">
+            <div class="code-header"><div><span class="code-kind">SHELL</span><h3>Configure, build, test</h3></div><button class="copy-button" type="button" data-copy="build-commands" hidden>Copy</button></div>
+            <pre><code id="build-commands" data-language="shell">cmake -S . -B build \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCADB_BUILD_TESTS=ON \
+  -DCADB_BUILD_EXAMPLES=ON
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure</code></pre>
+            <p class="copy-status" aria-live="polite"></p>
+          </div>
+          <p>The example executable is built at <code>build/examples/cadb_minimal_connect</code>. The CMake options and sanitizer configuration are documented in the <a href="https://github.com/weenas/cadb/blob/main/README.md#building--testing">build guide</a>.</p>
+        </section>
+
+        <section class="guide-section" id="device" aria-labelledby="device-title">
+          <p class="eyebrow">03 / Device</p>
+          <h2 id="device-title">Prepare a test endpoint</h2>
+          <p>Use an emulator or a test device configured to accept an unauthenticated ADB TCP connection. Enter its reachable IP address and port in the command below; port <code>5555</code> is common for classic ADB-over-TCP setups.</p>
+          <div class="guide-callout callout-amber"><span class="callout-mark" aria-hidden="true">!</span><p><strong>Use a trusted development network.</strong> An unauthenticated ADB endpoint grants remote shell access. Do not expose it to the public internet. Production and wireless-debugging connections should use AUTH and a TLS-capable transport.</p></div>
+          <p>The address <code>192.0.2.10</code> below is reserved for documentation. Replace it with the test device's actual reachable address.</p>
+        </section>
+
+        <section class="guide-section" id="run-sample" aria-labelledby="run-sample-title">
+          <p class="eyebrow">04 / First connection</p>
+          <h2 id="run-sample-title">Run a shell command</h2>
+          <p>Pass the device IP, port, and optional shell command to the sample. If you omit the command, it queries the Android model:</p>
+          <div class="code-panel guide-code">
+            <div class="code-header"><div><span class="code-kind">SHELL</span><h3>Run the built-in example</h3></div><button class="copy-button" type="button" data-copy="run-command" hidden>Copy</button></div>
+            <pre><code id="run-command" data-language="shell">./build/examples/cadb_minimal_connect \
+  192.0.2.10 5555 \
+  "getprop ro.product.model"</code></pre>
+            <p class="copy-status" aria-live="polite"></p>
+          </div>
+          <p>On success, the sample prints the command output. On connection or protocol failure, it prints the cadb error name and numeric code. The full source is <a href="https://github.com/weenas/cadb/blob/main/examples/minimal_connect.c">examples/minimal_connect.c</a>.</p>
+        </section>
+
+        <section class="guide-section" id="integrate" aria-labelledby="integrate-title">
+          <p class="eyebrow">05 / Application integration</p>
+          <h2 id="integrate-title">Link cadb from your CMake project</h2>
+          <p>Fetch a reviewed, immutable cadb commit and link your target against <code>cadb::cadb</code>. This example pins the commit currently tagged <code>v0.2.1</code>:</p>
+          <div class="code-panel guide-code">
+            <div class="code-header"><div><span class="code-kind code-kind-amber">CMAKE</span><h3>FetchContent</h3></div><button class="copy-button" type="button" data-copy="cmake-example" hidden>Copy</button></div>
+            <pre><code id="cmake-example" data-language="cmake">include(FetchContent)
+
+FetchContent_Declare(cadb
+    GIT_REPOSITORY https://github.com/weenas/cadb.git
+    GIT_TAG        bc8fa7580acb48dfae3af814e0891f557cda1684
+)
+FetchContent_MakeAvailable(cadb)
+
+add_executable(device_tool main.c)
+target_link_libraries(device_tool PRIVATE cadb::cadb)</code></pre>
+            <p class="copy-status" aria-live="polite"></p>
+          </div>
+          <p>Set your target's C standard to C11 if your project doesn't already do so. For a local checkout, use <code>add_subdirectory(path/to/cadb cadb)</code> instead. Do not depend on the moving <code>main</code> branch.</p>
+
+          <h3 class="subheading">Connect and execute Shell v2</h3>
+          <p>The code below is a compact, complete example for a test device that does not require AUTH. It reports transport errors separately from the remote command's exit status.</p>
+          <div class="code-panel guide-code">
+            <div class="code-header"><div><span class="code-kind">C11</span><h3>main.c</h3></div><button class="copy-button" type="button" data-copy="c-example" hidden>Copy</button></div>
+            <pre><code id="c-example" data-language="c">#include &lt;cadb/cadb.h&gt;
+#include &lt;stdio.h&gt;
+#include &lt;stdlib.h&gt;
+
+int main(void) {
+    cadb_net_t *net = NULL;
+    cadb_t *adb = NULL;
+    cadb_socket_t socket = CADB_INVALID_SOCKET;
+    cadb_net_config_t net_config = { .default_timeout_ms = 5000u };
+    cadb_endpoint_t endpoint = {
+        .host = "192.0.2.10",
+        .port = 5555u
+    };
+    cadb_config_t adb_config = {0};
+    uint8_t out[4096], err_out[1024];
+    cadb_shell_v2_result_t result = { .exit_code = -1 };
+    cadb_err_t err = CADB_OK;
+    int exit_status = EXIT_FAILURE;
+
+    err = cadb_net_create(&amp;net_config, &amp;net);
+    if (err != CADB_OK) goto done;
+    err = cadb_net_connect(net, &amp;endpoint, 5000u, NULL, &amp;socket);
+    if (err != CADB_OK) goto done;
+
+    adb_config.net = net;
+    adb_config.socket_handle = socket;
+    adb_config.timeout_ms = 5000u;
+    err = cadb_create(&amp;adb_config, &amp;adb);
+    if (err != CADB_OK) goto done;
+    err = cadb_connect(adb, NULL);
+    if (err != CADB_OK) goto done;
+
+    err = cadb_exec_shell_v2(adb, "getprop ro.product.model",
+                             out, sizeof(out), err_out, sizeof(err_out),
+                             &amp;result, NULL);
+    if (err != CADB_OK) goto done;
+
+    fwrite(out, 1u, result.stdout_length, stdout);
+    fwrite(err_out, 1u, result.stderr_length, stderr);
+    exit_status = result.exit_code == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+
+done:
+    if (err != CADB_OK) {
+        fprintf(stderr, "cadb: %s (%d)\n", cadb_err_str(err), (int)err);
+    }
+    cadb_destroy(adb);
+    if (socket != CADB_INVALID_SOCKET) cadb_net_close(net, socket);
+    cadb_net_destroy(net);
+    return exit_status;
+}</code></pre>
+            <p class="copy-status" aria-live="polite"></p>
+          </div>
+          <ul class="detail-list">
+            <li><strong>Ownership:</strong> <code>cadb_t</code> borrows the network object and socket handle. Destroy the session, close the caller-owned socket, then destroy the network object.</li>
+            <li><strong>Shell status:</strong> a completed protocol exchange can return <code>CADB_OK</code> even when the remote command failed. Check <code>result.exit_code</code>.</li>
+            <li><strong>Session use:</strong> serialize calls and close every stream before destroying the session.</li>
+          </ul>
+        </section>
+
+        <section class="guide-section" id="authentication" aria-labelledby="authentication-title">
+          <p class="eyebrow">06 / Authentication</p>
+          <h2 id="authentication-title">Add ADB RSA authentication</h2>
+          <p>cadb does not create or store private keys. The application provides two callbacks through <code>cadb_auth_provider_t</code>: one signs the challenge, and one returns the ADB-encoded public key.</p>
+          <div class="code-panel guide-code">
+            <div class="code-header"><div><span class="code-kind">C11</span><h3>Attach platform-owned key callbacks</h3></div><button class="copy-button" type="button" data-copy="auth-example" hidden>Copy</button></div>
+            <pre><code id="auth-example" data-language="c">cadb_auth_provider_t auth = {
+    .context = platform_key_store,
+    .sign = platform_sign_adb_digest,
+    .get_public_key = platform_copy_adb_public_key,
+};
+
+cadb_config_t config = {
+    .net = net,
+    .socket_handle = socket,
+    .timeout_ms = 5000u,
+    .auth = auth,
+};</code></pre>
+            <p class="copy-status" aria-live="polite"></p>
+          </div>
+          <p>The callback names above are application functions you implement. On Apple platforms, keep the key in Keychain/SecKey; on Android, use Android Keystore. Keep <code>auth.context</code> alive until <code>cadb_destroy()</code>.</p>
+          <div class="guide-callout"><span class="callout-mark" aria-hidden="true">i</span><p><strong>Sign the challenge as supplied.</strong> Classic ADB AUTH provides a 20-byte SHA-1 digest. Return an RSA PKCS#1 v1.5 <code>DigestInfo(SHA-1)</code> signature without hashing the challenge a second time. See <a href="https://github.com/weenas/cadb/blob/main/examples/adb_cli.c">adb_cli.c</a> for an OpenSSL example.</p></div>
+        </section>
+
+        <section class="guide-section" id="transport" aria-labelledby="transport-title">
+          <p class="eyebrow">07 / Platform transport</p>
+          <h2 id="transport-title">Supply TLS and cancellation policy</h2>
+          <p>For wireless debugging or a platform-owned socket, provide a complete <code>cadb_net_ops_t</code> transport. Your adapter owns socket creation and TLS policy; cadb calls it through the stable transport interface.</p>
+          <ul class="detail-list">
+            <li>A connect callback may return a socket that is already TLS-connected after the host performs pairing and peer validation.</li>
+            <li>If ADB requests an STLS upgrade, implement the optional <code>start_tls</code> callback and validate the peer certificate there.</li>
+            <li>Every callback must honor its timeout and cancellation token. Send and receive callbacks may complete partially but must report actual progress.</li>
+            <li>Create one <code>cadb_cancel_t</code> per operation. Trigger it from the UI if needed, wait for the worker to return, then destroy the token.</li>
+          </ul>
+          <p>Device discovery, wireless pairing, and trust prompts belong to native platform APIs such as Network.framework or Android's network service APIs. cadb does not implement those flows.</p>
+          <p><a href="https://github.com/weenas/cadb/blob/main/examples/languages/README.md#auth-tls-and-cancellation-callbacks">Read the full mobile transport guide <span aria-hidden="true">↗</span></a></p>
+        </section>
+
+        <section class="guide-section" id="troubleshooting" aria-labelledby="troubleshooting-title">
+          <p class="eyebrow">08 / Troubleshooting</p>
+          <h2 id="troubleshooting-title">Common connection issues</h2>
+          <div class="troubleshoot-list">
+            <details open>
+              <summary>Connection refused or timed out</summary>
+              <p>Check the device IP, port, routing, and firewall. The built-in POSIX backend accepts numeric addresses; it does not resolve hostnames. Confirm that <code>adbd</code> is listening on the selected TCP port.</p>
+            </details>
+            <details>
+              <summary>Authentication failed</summary>
+              <p>Verify that the signing callback handles the 20-byte challenge directly and that the public-key callback returns the ADB wire-format key. Keep the matching key identity in the platform store.</p>
+            </details>
+            <details>
+              <summary>Command reports failure but cadb returned CADB_OK</summary>
+              <p><code>CADB_OK</code> means the shell protocol exchange completed. Check <code>cadb_shell_v2_result_t.exit_code</code> for the remote command's status.</p>
+            </details>
+            <details>
+              <summary>CADB_ERR_NOT_SUPPORTED</summary>
+              <p>The current build or transport does not implement the requested backend operation. For TLS, provide a TLS-connected handle or an appropriate <code>start_tls</code> callback.</p>
+            </details>
+          </div>
+        </section>
+
+        <section class="guide-section guide-last" id="next-steps" aria-labelledby="next-steps-title">
+          <p class="eyebrow">09 / Continue</p>
+          <h2 id="next-steps-title">Go further with cadb</h2>
+          <div class="next-links">
+            <a href="api.html#overview"><span>01</span><strong>API reference</strong><span aria-hidden="true">→</span></a>
+            <a href="samples.html#authenticated-cli"><span>02</span><strong>Authenticated CLI sample</strong><span aria-hidden="true">→</span></a>
+            <a href="samples.html#language-integration"><span>03</span><strong>Language integration examples</strong><span aria-hidden="true">→</span></a>
+            <a href="index.html"><span>04</span><strong>Back to the cadb homepage</strong><span aria-hidden="true">→</span></a>
+          </div>
+        </section>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-main">
+      <a class="brand footer-brand" href="index.html" aria-label="cadb home"><img class="brand-logo" src="branding/cadb-logo-dark.svg" alt=""></a>
+      <p>A small C11 ADB client library. Built for direct device connections.</p>
+      <nav class="footer-nav" aria-label="Footer navigation">
+        <a href="https://github.com/weenas/cadb/blob/main/LICENSE">MIT License</a>
+        <a href="samples.html#authenticated-cli">Samples</a>
+        <a href="api.html#overview">API</a>
+        <a href="https://github.com/weenas/cadb/issues">Issues</a>
+        <a href="https://github.com/weenas/cadb">GitHub <span aria-hidden="true">↗</span></a>
+      </nav>
+    </div>
+    <div class="container footer-bottom"><span>© cadb contributors</span><span>Pure C11 <span aria-hidden="true">·</span> MIT <span aria-hidden="true">·</span> v0.2.1</span></div>
+  </footer>
+
+  <script>
+    // Lightweight progressive enhancement: code stays readable if JavaScript is disabled.
+    const cKeywords = new Set("auto break case char const continue default do double else enum extern float for goto if inline int long register restrict return short signed sizeof static struct switch typedef union unsigned void volatile while _Alignas _Alignof _Atomic _Bool _Complex _Generic _Imaginary _Noreturn _Static_assert _Thread_local".split(" "));
+    const cmakeKeywords = new Set("add_executable add_library add_subdirectory cmake_minimum_required include project target_link_libraries FetchContent_Declare FetchContent_MakeAvailable".split(" "));
+    const tokenPattern = /(\/\*[\s\S]*?\*\/|\/\/[^\n]*|#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b(?:0[xX][\da-fA-F]+|\d+(?:\.\d+)?)(?:[uUlLfF]+)?\b|\b[A-Za-z_][A-Za-z_\d]*\b|\$[A-Za-z_][A-Za-z_\d]*|--?[A-Za-z][\w-]*)/g;
+    document.querySelectorAll("pre code[data-language]").forEach((code) => {
+      const language = code.dataset.language;
+      const source = code.textContent;
+      const fragment = document.createDocumentFragment();
+      let last = 0;
+      for (const match of source.matchAll(tokenPattern)) {
+        const token = match[0];
+        const start = match.index;
+        if (start > last) fragment.append(source.slice(last, start));
+        let kind = "";
+        if (/^(\/\*|\/\/)/.test(token)) kind = "comment";
+        else if (/^#/.test(token)) kind = language === "c" ? "preprocessor" : "comment";
+        else if (/^["']/.test(token)) kind = "string";
+        else if (/^\d/.test(token)) kind = "number";
+        else if (language === "c" && cKeywords.has(token)) kind = "keyword";
+        else if (language === "cmake" && cmakeKeywords.has(token)) kind = "function";
+        else if (/^(CADB_|EXIT_)[A-Z0-9_]+$/.test(token)) kind = "constant";
+        else if (language === "shell" && /^--?/.test(token)) kind = "flag";
+        else if (language === "shell" && source.slice(source.lastIndexOf("\n", start - 1) + 1, start).trim() === "") kind = "command";
+        else if (language === "c" && /\($/.test(source.slice(start + token.length, start + token.length + 1))) kind = "function";
+        if (kind) {
+          const span = document.createElement("span");
+          span.className = `syntax-${kind}`;
+          span.textContent = token;
+          fragment.append(span);
+        } else fragment.append(token);
+        last = start + token.length;
+      }
+      fragment.append(source.slice(last));
+      code.replaceChildren(fragment);
+    });
+
+    // Copy controls appear only when JavaScript is available; the article remains readable without it.
+    document.querySelectorAll("[data-copy]").forEach((button) => {
+      button.hidden = false;
+      button.addEventListener("click", async () => {
+        const code = document.getElementById(button.dataset.copy);
+        const status = button.closest(".code-panel").querySelector(".copy-status");
+        try {
+          await navigator.clipboard.writeText(code.innerText);
+          status.textContent = "Copied to clipboard.";
+          button.textContent = "Copied";
+          window.setTimeout(() => { button.textContent = "Copy"; }, 1600);
+        } catch {
+          status.textContent = "Copy unavailable here. Select the code and copy it manually.";
+        }
+      });
+    });
+  </script>
+</body>
+</html>

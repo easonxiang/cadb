@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 
 project(cadb
-    VERSION 0.1.0
+    VERSION 0.2.0
     DESCRIPTION "Lightweight C11 client library for talking directly to adbd over TCP"
     LANGUAGES C
 )
@@ -17,6 +17,18 @@ option(CADB_BUILD_TESTS "Build cadb unit tests" ${CADB_IS_TOP_LEVEL})
 option(CADB_BUILD_EXAMPLES "Build cadb example programs" ${CADB_IS_TOP_LEVEL})
 option(CADB_ENABLE_INSTALL "Generate install and package config rules" ${CADB_IS_TOP_LEVEL})
 option(CADB_STRICT_WARNINGS "Enable strict compiler warnings" ${CADB_IS_TOP_LEVEL})
+option(CADB_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+option(CADB_BUILD_PAIRING "Build the optional cadb-pairing protocol layer" OFF)
+
+if(CADB_ENABLE_SANITIZERS)
+    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang|AppleClang" AND NOT MSVC)
+        add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+        add_link_options(-fsanitize=address,undefined)
+    else()
+        message(FATAL_ERROR
+            "CADB_ENABLE_SANITIZERS requires GCC or Clang using a non-MSVC driver")
+    endif()
+endif()
 
 if(WIN32)
     option(CADB_WITH_POSIX_NET "Enable built-in POSIX TCP backend" OFF)
@@ -74,6 +86,34 @@ if(CADB_STRICT_WARNINGS)
     endif()
 endif()
 
+if(CADB_BUILD_PAIRING)
+    add_library(cadb_pairing src/cadb_pairing.c)
+    add_library(cadb::pairing ALIAS cadb_pairing)
+    target_include_directories(cadb_pairing
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:include>
+    )
+    target_compile_features(cadb_pairing PUBLIC c_std_11)
+    set_target_properties(cadb_pairing PROPERTIES
+        C_EXTENSIONS OFF
+        C_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        VERSION ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR}
+        EXPORT_NAME pairing
+    )
+    target_compile_definitions(cadb_pairing PRIVATE CADB_BUILDING_LIB)
+    target_link_libraries(cadb_pairing PUBLIC cadb::cadb)
+    if(CADB_STRICT_WARNINGS)
+        if(MSVC)
+            target_compile_options(cadb_pairing PRIVATE /W4)
+        else()
+            target_compile_options(cadb_pairing PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wconversion)
+        endif()
+    endif()
+endif()
+
 if(CADB_BUILD_EXAMPLES)
     add_subdirectory(examples)
 endif()
@@ -87,7 +127,11 @@ if(CADB_ENABLE_INSTALL)
     include(GNUInstallDirs)
     include(CMakePackageConfigHelpers)
 
-    install(TARGETS cadb
+    set(CADB_INSTALL_TARGETS cadb)
+    if(CADB_BUILD_PAIRING)
+        list(APPEND CADB_INSTALL_TARGETS cadb_pairing)
+    endif()
+    install(TARGETS ${CADB_INSTALL_TARGETS}
         EXPORT cadbTargets
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}

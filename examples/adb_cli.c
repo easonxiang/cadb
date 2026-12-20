@@ -157,8 +157,10 @@ static void print_usage(const char *prog)
             "  %s <host> <port> shell <command>\n"
             "  %s <host> <port> push <local_file> <remote_path>\n"
             "  %s <host> <port> install <local_apk>\n"
+            "  %s <host> <port> apps [all|system|user] [package-substring]\n"
+            "  %s <host> <port> <uninstall|enable|disable> <package> [--allow-system]\n"
             "Reads $CADB_KEY or ~/.android/adbkey for ADB AUTH.\n",
-            prog, prog, prog, prog, prog);
+            prog, prog, prog, prog, prog, prog, prog);
 }
 
 static EVP_PKEY *load_adb_key(void)
@@ -185,12 +187,13 @@ static EVP_PKEY *load_adb_key(void)
         return NULL;
     }
 
-    pkey = PEM_read_PrivateKey(fp, NULL, NULL, NULL);
+    pkey = PEM_read_PrivateKey(fp, NULL, PEM_def_callback, NULL);
     fclose(fp);
     if (pkey == NULL || EVP_PKEY_base_id(pkey) != EVP_PKEY_RSA ||
         EVP_PKEY_get_bits(pkey) != 2048) {
         fprintf(stderr,
-                "ADB private key must be a readable 2048-bit RSA PEM key.\n");
+                "ADB private key must be a readable 2048-bit RSA PEM key "
+                "(encrypted keys prompt for a passphrase).\n");
         EVP_PKEY_free(pkey);
         return NULL;
     }
@@ -306,25 +309,30 @@ int main(int argc, char **argv)
     }
 
     if (strcmp(mode, "shell") == 0 && argc == 5) {
-        char service[2048];
         uint8_t response[65536];
+        uint8_t err_response[4096];
         size_t len = 0;
+        size_t err_len = 0;
+        cadb_shell_v2_result_t result = {0};
 
-        if (snprintf(service, sizeof(service), "shell:%s", argv[4]) >=
-            (int)sizeof(service)) {
-            fprintf(stderr, "Command too long.\n");
-            goto cleanup;
-        }
-        err = cadb_exec(adb, service, response, sizeof(response) - 1, &len,
-                        NULL);
+        err = cadb_exec_shell_v2(adb, argv[4], response,
+                                 sizeof(response) - 1, err_response,
+                                 sizeof(err_response) - 1, &result, NULL);
         if (err != CADB_OK) {
             goto report_error;
         }
+        len = result.stdout_length;
+        err_len = result.stderr_length;
         response[len] = '\0';
         if (len > 0) {
             fwrite(response, 1, len, stdout);
         }
-        exit_code = 0;
+        if (err_len > 0) {
+            err_response[err_len] = '\0';
+            fwrite(err_response, 1, err_len, stderr);
+        }
+        fprintf(stderr, "exit code: %d\n", result.exit_code);
+        exit_code = result.exit_code < 0 ? 1 : result.exit_code;
     } else if (strcmp(mode, "push") == 0 && argc == 5 + 1) {
         cadb_sync_config_t sync_cfg = {0};
         sync_cfg.adb = adb;
@@ -397,6 +405,94 @@ int main(int argc, char **argv)
         if (err != CADB_OK) {
             goto report_error;
         }
+        exit_code = 0;
+    } else if (strcmp(mode, "apps") == 0 && argc >= 4 && argc <= 6) {
+        cadb_task_config_t task_cfg = {0};
+        cadb_app_query_t query = {0};
+        cadb_app_info_t apps[CADB_APP_QUERY_DEFAULT_LIMIT];
+        cadb_task_info_t task_info = {0};
+        size_t count = 0u;
+        bool truncated = false;
+        int keyword_index = 4;
+
+        task_cfg.adb = adb;
+        err = cadb_task_runner_create(&task_cfg, &runner);
+        if (err != CADB_OK) goto report_error;
+        query.system_filter = CADB_APP_FILTER_ALL;
+        if (argc >= 5) {
+            if (strcmp(argv[4], "system") == 0) {
+                query.system_filter = CADB_APP_FILTER_SYSTEM_ONLY;
+                keyword_index = 5;
+            } else if (strcmp(argv[4], "user") == 0) {
+                query.system_filter = CADB_APP_FILTER_USER_ONLY;
+                keyword_index = 5;
+            } else if (strcmp(argv[4], "all") == 0) {
+                keyword_index = 5;
+            } else {
+                keyword_index = 4;
+            }
+        }
+        if (argc == 6 && keyword_index == 4) {
+            print_usage(argv[0]);
+            exit_code = 2;
+            goto cleanup;
+        }
+        if (argc > keyword_index) query.keyword = argv[keyword_index];
+        err = cadb_task_query_apps(runner, &query, apps,
+                                   sizeof(apps) / sizeof(apps[0]), &count,
+                                   &truncated, NULL, &task_info);
+        if (err != CADB_OK) goto report_error;
+        for (size_t i = 0; i < count; ++i) {
+            printf("%s  %s  versionCode=", apps[i].package_name,
+                   (apps[i].available_fields & CADB_APP_FIELD_SYSTEM_STATUS)
+                       ? (apps[i].is_system_app ? "system" : "user")
+                       : "unknown");
+            if ((apps[i].available_fields & CADB_APP_FIELD_VERSION_CODE) != 0u) {
+                printf("%llu", (unsigned long long)apps[i].version_code);
+            } else {
+                printf("unavailable");
+            }
+            printf("  %s\n", apps[i].is_enabled ? "enabled" : "disabled");
+        }
+        if (truncated) fprintf(stderr, "Application list truncated.\n");
+        exit_code = 0;
+    } else if ((strcmp(mode, "uninstall") == 0 || strcmp(mode, "enable") == 0 ||
+                strcmp(mode, "disable") == 0) && (argc == 5 || argc == 6)) {
+        cadb_task_config_t task_cfg = {0};
+        cadb_app_operation_t request = {0};
+        cadb_task_command_output_t output = {0};
+        cadb_task_info_t task_info = {0};
+        char stdout_text[4096], stderr_text[4096];
+
+        if (argc == 6 && strcmp(argv[5], "--allow-system") != 0) {
+            print_usage(argv[0]);
+            exit_code = 2;
+            goto cleanup;
+        }
+        task_cfg.adb = adb;
+        err = cadb_task_runner_create(&task_cfg, &runner);
+        if (err != CADB_OK) goto report_error;
+        request.package_name = argv[4];
+        request.allow_system_apps = argc == 6;
+        output.stdout_output.data = stdout_text;
+        output.stdout_output.capacity = sizeof(stdout_text);
+        output.stderr_output.data = stderr_text;
+        output.stderr_output.capacity = sizeof(stderr_text);
+        if (strcmp(mode, "uninstall") == 0) {
+            err = cadb_task_uninstall_app(runner, &request, &output, NULL,
+                                          &task_info);
+        } else if (strcmp(mode, "enable") == 0) {
+            err = cadb_task_enable_app(runner, &request, &output, NULL,
+                                       &task_info);
+        } else {
+            err = cadb_task_disable_app(runner, &request, &output, NULL,
+                                        &task_info);
+        }
+        if (output.stdout_output.length > 0u)
+            fwrite(stdout_text, 1u, output.stdout_output.length, stdout);
+        if (output.stderr_output.length > 0u)
+            fwrite(stderr_text, 1u, output.stderr_output.length, stderr);
+        if (err != CADB_OK) goto report_error;
         exit_code = 0;
     } else {
         print_usage(argv[0]);

@@ -93,6 +93,12 @@ const char *cadb_err_str(cadb_err_t err)
         return "CADB_ERR_INSTALL";
     case CADB_ERR_INTERNAL:
         return "CADB_ERR_INTERNAL";
+    case CADB_ERR_COMMAND_FAILED:
+        return "CADB_ERR_COMMAND_FAILED";
+    case CADB_ERR_BUSY:
+        return "CADB_ERR_BUSY";
+    case CADB_ERR_PERMISSION_DENIED:
+        return "CADB_ERR_PERMISSION_DENIED";
     default:
         return "CADB_ERR_UNKNOWN";
     }
@@ -101,10 +107,12 @@ const char *cadb_err_str(cadb_err_t err)
 bool cadb_is_safe_remote_path(const char *path)
 {
     const char *p;
+    const char *segment;
 
-    if (path == NULL || *path == '\0') {
+    if (path == NULL || path[0] != '/' || path[1] == '\0') {
         return false;
     }
+    segment = path + 1;
     for (p = path; *p != '\0'; ++p) {
         char ch = *p;
         bool ok = (ch >= 'a' && ch <= 'z') ||
@@ -114,6 +122,22 @@ bool cadb_is_safe_remote_path(const char *path)
         if (!ok) {
             return false;
         }
+        if (ch == '/') {
+            size_t segment_len = (size_t)(p - segment);
+            if (segment_len == 0u ||
+                (segment_len == 1u && segment[0] == '.') ||
+                (segment_len == 2u && segment[0] == '.' &&
+                 segment[1] == '.')) {
+                return false;
+            }
+            segment = p + 1;
+        }
     }
-    return true;
+    {
+        size_t segment_len = (size_t)(p - segment);
+        return segment_len > 0u &&
+               !((segment_len == 1u && segment[0] == '.') ||
+                 (segment_len == 2u && segment[0] == '.' &&
+                  segment[1] == '.'));
+    }
 }

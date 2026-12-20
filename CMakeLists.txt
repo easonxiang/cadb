@@ -21,6 +21,7 @@ option(CADB_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSani
 option(CADB_BUILD_PAIRING "Build the optional cadb-pairing protocol layer" OFF)
 option(CADB_BUILD_CLI "Build the cadb command line tool" ${CADB_IS_TOP_LEVEL})
 option(CADB_COVERAGE "Build with gcov coverage instrumentation (GCC/Clang)" OFF)
+option(CADB_BUILD_DEVICE_TESTS "Build the real-device test suite (needs hardware, never in CI)" OFF)
 
 if(WIN32)
     # Keep DLLs beside test/example executables so CTest can load them.
@@ -181,6 +182,10 @@ endif()
 if(CADB_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
+endif()
+
+if(CADB_BUILD_DEVICE_TESTS)
+    add_subdirectory(tests/device)
 endif()
 
 if(CADB_ENABLE_INSTALL)

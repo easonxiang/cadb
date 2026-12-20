@@ -28,6 +28,9 @@
  */
 #if !defined(_WIN32)
 #define _POSIX_C_SOURCE 200809L
+#if defined(__APPLE__)
+#define _DARWIN_C_SOURCE 1 /* mkdtemp declaration under strict POSIX */
+#endif
 #endif
 
 #include "cadb/cadb.h"
@@ -212,8 +215,15 @@ static void dt_detail(dt_ctx_t *ctx, const char *fmt, ...)
 static int dt_join(char *out, size_t capacity, const char *dir,
                    const char *name)
 {
-    int n = snprintf(out, capacity, "%s/%s", dir, name);
-    return n > 0 && (size_t)n < capacity;
+    size_t dir_len = strlen(dir);
+    size_t name_len = strlen(name);
+    if (dir_len + 1 + name_len + 1 > capacity) {
+        return 0;
+    }
+    memcpy(out, dir, dir_len);
+    out[dir_len] = '/';
+    memcpy(out + dir_len + 1, name, name_len + 1);
+    return 1;
 }
 
 /* Deterministic pseudo-random content so byte compares are meaningful. */

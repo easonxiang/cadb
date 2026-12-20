@@ -48,7 +48,7 @@ AAR via `externalNativeBuild` CMake with a thin JNI shim, and exposes a
 coroutines API mirroring the Swift surface (connect, shell v2, SYNC
 push/pull/stat/list/remove, APK and split-APK install, TCP streams and
 single-connection port forwarding). Published to Maven Central from
-v1.0.0 as `com.weenas:cadb-android:1.0.0`. See
+v0.4.0 as `com.weenas:cadb-android:0.4.0`. See
 [bindings/kotlin/README.md](bindings/kotlin/README.md).
 
 ### Command line tool
@@ -335,7 +335,7 @@ Before 1.0, source and binary compatibility are not guaranteed. Downstream apps
 should pin an immutable release tag or full commit SHA and update deliberately;
 do not track the moving `main` branch. Versioning, ABI/SOVERSION rules, symbol
 surface, and deprecation policy are documented in
-[API and ABI stability](docs/api-stability.md). See the [integration guide](docs/integration.md) for CMake, pkg-config, SPM, Maven, and manual FFI consumption, and build the Doxygen API reference with `-DCADB_BUILD_DOCS=ON` (target `docs`). From v1.0.0 onward the public API is frozen for the 1.x series, and prebuilt static/shared archives plus Debian packages for macOS, Linux, and Windows are attached to the GitHub Release by the release workflow; see [distribution](docs/distribution.md) for archive names, checksum verification, Homebrew tap, apt/.deb, and vcpkg packaging.
+[API and ABI stability](docs/api-stability.md). See the [integration guide](docs/integration.md) for CMake, pkg-config, SPM, Maven, and manual FFI consumption, and build the Doxygen API reference with `-DCADB_BUILD_DOCS=ON` (target `docs`). cadb is pre-1.0: the public API is not frozen yet and may change in minor releases while it is exercised and tested more broadly. From v0.4.0 onward prebuilt static/shared archives plus Debian packages for macOS, Linux, and Windows are attached to the GitHub Release by the release workflow; see [distribution](docs/distribution.md) for archive names, checksum verification, Homebrew tap, apt/.deb, and vcpkg packaging.
 
 ### Option 3: pkg-config
 

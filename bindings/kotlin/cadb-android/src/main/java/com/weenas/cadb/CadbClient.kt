@@ -150,7 +150,7 @@ public class CadbClient(
         public val version: String get() = CadbNative.version()
 
         /** Binding version; kept in sync with the C core version. */
-        public const val VERSION: String = "1.0.0"
+        public const val VERSION: String = "0.4.0"
     }
 
     public val isConnected: Boolean

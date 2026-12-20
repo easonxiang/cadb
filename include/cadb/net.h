@@ -83,6 +83,18 @@ CADB_API cadb_err_t cadb_net_receive_exact(cadb_net_t *net,
                                            uint8_t *buffer, size_t length,
                                            uint32_t timeout_ms,
                                            const cadb_cancel_t *cancel);
+/**
+ * Receives up to capacity bytes in a single transport operation.
+ * *out_received == 0 with CADB_OK means the peer closed the connection.
+ * CADB_ERR_TIMEOUT means no bytes arrived within timeout_ms and none
+ * were consumed. A zero-capacity receive is a no-op returning 0 bytes.
+ */
+CADB_API cadb_err_t cadb_net_receive_some(cadb_net_t *net,
+                                          cadb_socket_t handle,
+                                          uint8_t *buffer, size_t capacity,
+                                          uint32_t timeout_ms,
+                                          const cadb_cancel_t *cancel,
+                                          size_t *out_received);
 CADB_API void cadb_net_close(cadb_net_t *net, cadb_socket_t handle);
 /* Returns CADB_ERR_NOT_SUPPORTED when the transport has no start_tls hook. */
 CADB_API cadb_err_t cadb_net_start_tls(cadb_net_t *net, cadb_socket_t handle,

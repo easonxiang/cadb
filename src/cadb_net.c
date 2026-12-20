@@ -180,3 +180,38 @@ cadb_err_t cadb_net_start_tls(cadb_net_t *net, cadb_socket_t handle,
     return net->config.ops->start_tls(net->config.context, handle, timeout_ms,
                                       cancel);
 }
+
+cadb_err_t cadb_net_receive_some(cadb_net_t *net, cadb_socket_t handle,
+                                 uint8_t *buffer, size_t capacity,
+                                 uint32_t timeout_ms,
+                                 const cadb_cancel_t *cancel,
+                                 size_t *out_received)
+{
+    cadb_err_t err;
+
+    if (net == NULL || (buffer == NULL && capacity > 0u) ||
+        out_received == NULL) {
+        return CADB_ERR_INVALID_ARGUMENT;
+    }
+    *out_received = 0;
+    if (capacity == 0u) {
+        return CADB_OK;
+    }
+    if (cadb_cancel_is_triggered(cancel)) {
+        return CADB_ERR_CANCELLED;
+    }
+    if (timeout_ms == 0u) {
+        timeout_ms = net->config.default_timeout_ms;
+    }
+    err = net->config.ops->receive(net->config.context, handle, buffer,
+                                   capacity, timeout_ms, cancel, out_received);
+    if (err != CADB_OK) {
+        *out_received = 0;
+        return err;
+    }
+    if (*out_received > capacity) {
+        *out_received = 0;
+        return CADB_ERR_IO;
+    }
+    return CADB_OK;
+}

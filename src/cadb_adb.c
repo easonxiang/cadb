@@ -32,6 +32,16 @@ struct cadb_stream {
     size_t read_len;
     size_t read_off;
     bool closed;
+    /* Partial packet state for cadb_stream_poll_packet(). */
+    uint8_t poll_header[CADB_HEADER_SIZE];
+    size_t poll_header_len;
+    uint32_t poll_command;
+    uint32_t poll_arg0;
+    uint32_t poll_arg1;
+    uint32_t poll_payload_length;
+    uint32_t poll_checksum;
+    size_t poll_payload_done;
+    bool poll_header_done;
 };
 
 static uint32_t alloc_stream_id(cadb_t *adb)
@@ -559,6 +569,158 @@ void cadb_stream_close(cadb_stream_t *stream)
     stream->adb->stream_open = false;
     free(stream->read_buf);
     free(stream);
+}
+
+
+uint32_t cadb_stream_max_payload(const cadb_stream_t *stream)
+{
+    return stream != NULL ? stream->adb->max_payload : 0u;
+}
+
+cadb_err_t cadb_stream_write_packet(cadb_stream_t *stream,
+                                    const uint8_t *data, size_t length,
+                                    const cadb_cancel_t *cancel)
+{
+    if (stream == NULL || stream->closed ||
+        (data == NULL && length > 0u) ||
+        length > stream->adb->max_payload) {
+        return CADB_ERR_INVALID_ARGUMENT;
+    }
+    return send_packet(stream->adb, CADB_CMD_WRTE, stream->local_id,
+                       stream->remote_id, data, (uint32_t)length,
+                       stream->adb->config.timeout_ms, cancel);
+}
+
+cadb_err_t cadb_stream_send_okay(cadb_stream_t *stream,
+                                 const cadb_cancel_t *cancel)
+{
+    if (stream == NULL || stream->closed) {
+        return CADB_ERR_INVALID_ARGUMENT;
+    }
+    return send_packet(stream->adb, CADB_CMD_OKAY, stream->local_id,
+                       stream->remote_id, NULL, 0u,
+                       stream->adb->config.timeout_ms, cancel);
+}
+
+cadb_err_t cadb_stream_poll_packet(cadb_stream_t *stream, uint32_t timeout_ms,
+                                   const cadb_cancel_t *cancel,
+                                   uint32_t *out_command, uint8_t *buffer,
+                                   size_t capacity, size_t *out_length)
+{
+    cadb_t *adb;
+
+    if (stream == NULL || out_command == NULL || out_length == NULL ||
+        (buffer == NULL && capacity > 0u)) {
+        return CADB_ERR_INVALID_ARGUMENT;
+    }
+    *out_command = 0u;
+    *out_length = 0;
+    if (stream->closed) {
+        *out_command = CADB_CMD_CLSE;
+        return CADB_OK;
+    }
+    adb = stream->adb;
+    if (capacity < adb->max_payload) {
+        return CADB_ERR_INVALID_ARGUMENT;
+    }
+
+    for (;;) {
+        cadb_err_t err;
+
+        if (!stream->poll_header_done) {
+            while (stream->poll_header_len < CADB_HEADER_SIZE) {
+                size_t got = 0;
+                err = cadb_net_receive_some(
+                    adb->config.net, adb->config.socket_handle,
+                    stream->poll_header + stream->poll_header_len,
+                    CADB_HEADER_SIZE - stream->poll_header_len, timeout_ms,
+                    cancel, &got);
+                if (err != CADB_OK) {
+                    return err;
+                }
+                if (got == 0u) {
+                    return CADB_ERR_IO;
+                }
+                stream->poll_header_len += got;
+            }
+            {
+                cadb_packet_t packet;
+                err = cadb_decode_header(stream->poll_header, &packet);
+                if (err != CADB_OK) {
+                    return err;
+                }
+                if (packet.payload_length > adb->max_payload) {
+                    return CADB_ERR_PROTOCOL;
+                }
+                stream->poll_command = packet.command;
+                stream->poll_arg0 = packet.arg0;
+                stream->poll_arg1 = packet.arg1;
+                stream->poll_payload_length = packet.payload_length;
+                stream->poll_checksum = packet.checksum;
+                stream->poll_payload_done = 0;
+                stream->poll_header_done = true;
+            }
+        }
+
+        while (stream->poll_payload_done < stream->poll_payload_length) {
+            size_t got = 0;
+            err = cadb_net_receive_some(
+                adb->config.net, adb->config.socket_handle,
+                buffer + stream->poll_payload_done,
+                stream->poll_payload_length - stream->poll_payload_done,
+                timeout_ms, cancel, &got);
+            if (err != CADB_OK) {
+                /* Partial payload stays in the caller buffer; the next
+                 * poll must pass the same buffer to resume. */
+                return err;
+            }
+            if (got == 0u) {
+                return CADB_ERR_IO;
+            }
+            stream->poll_payload_done += got;
+        }
+
+        {
+            cadb_packet_t packet = {stream->poll_command, stream->poll_arg0,
+                                    stream->poll_arg1, buffer,
+                                    stream->poll_payload_length,
+                                    stream->poll_checksum};
+            uint32_t command = stream->poll_command;
+            uint32_t arg0 = stream->poll_arg0;
+            uint32_t arg1 = stream->poll_arg1;
+            uint32_t length = stream->poll_payload_length;
+
+            stream->poll_header_len = 0;
+            stream->poll_header_done = false;
+            stream->poll_payload_done = 0;
+            stream->poll_payload_length = 0;
+
+            err = cadb_validate_payload(&packet, buffer, length);
+            if (err != CADB_OK) {
+                return err;
+            }
+            if (command == CADB_CMD_CLSE &&
+                is_stale_close(adb,
+                               &(cadb_packet_t){command, arg0, arg1, NULL,
+                                                0u, 0u})) {
+                continue;
+            }
+            if (arg0 != stream->remote_id || arg1 != stream->local_id) {
+                return CADB_ERR_PROTOCOL;
+            }
+            if (command == CADB_CMD_CLSE) {
+                remember_closed_stream(adb, stream->local_id,
+                                       stream->remote_id);
+                stream->closed = true;
+            } else if (command != CADB_CMD_WRTE &&
+                       command != CADB_CMD_OKAY) {
+                return CADB_ERR_PROTOCOL;
+            }
+            *out_command = command;
+            *out_length = length;
+            return CADB_OK;
+        }
+    }
 }
 
 cadb_err_t cadb_exec(cadb_t *adb, const char *service, uint8_t *response,

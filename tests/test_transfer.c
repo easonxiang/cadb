@@ -10,6 +10,9 @@
 #undef NDEBUG
 #if !defined(_WIN32)
 #define _POSIX_C_SOURCE 200809L
+#if defined(__APPLE__)
+#define _DARWIN_C_SOURCE 1
+#endif
 #endif
 
 #include "cadb/cadb.h"
@@ -248,7 +251,8 @@ static fake_entry_t *new_entry(fake_adbd_t *server, const char *path)
             fake_entry_t *entry = &server->entries[i];
 
             memset(entry, 0, sizeof(*entry));
-            (void)snprintf(entry->path, sizeof(entry->path), "%s", path);
+            assert(strlen(path) < sizeof(entry->path));
+            memcpy(entry->path, path, strlen(path) + 1u);
             entry->used = 1;
             return entry;
         }
@@ -263,7 +267,8 @@ static void ensure_dir(fake_adbd_t *server, const char *path)
     size_t i;
     size_t length;
 
-    (void)snprintf(copy, sizeof(copy), "%s", path);
+    assert(strlen(path) < sizeof(copy));
+    memcpy(copy, path, strlen(path) + 1u);
     length = strlen(copy);
     for (i = 1u; i <= length; ++i) {
         if (copy[i] == '/' || copy[i] == '\0') {
@@ -286,7 +291,8 @@ static void ensure_parent(fake_adbd_t *server, const char *path)
     char copy[512];
     char *slash;
 
-    (void)snprintf(copy, sizeof(copy), "%s", path);
+    assert(strlen(path) < sizeof(copy));
+    memcpy(copy, path, strlen(path) + 1u);
     slash = strrchr(copy, '/');
     if (slash != NULL && slash != copy) {
         *slash = '\0';
@@ -545,7 +551,8 @@ static command_result_t execute_command(fake_adbd_t *server,
         }
         (void)snprintf(dir, sizeof(dir), "%.*s",
                        (int)(space - (command + 13)), command + 13);
-        (void)snprintf(name, sizeof(name), "%s", space + 1);
+        assert(strlen(space + 1) < sizeof(name));
+        memcpy(name, space + 1, strlen(space + 1) + 1u);
         result.exit_code = tar_create(server, dir, name, &result.stdout_data,
                                       &result.stdout_length);
         return result;
@@ -570,7 +577,8 @@ static command_result_t execute_command(fake_adbd_t *server,
         uint64_t take;
         const char *p;
 
-        (void)snprintf(path, sizeof(path), "%s", command + 6);
+        assert(strlen(command + 6) < sizeof(path));
+        memcpy(path, command + 6, strlen(command + 6) + 1u);
         p = strstr(path, " bs=");
         if (p != NULL) {
             path[p - path] = '\0';

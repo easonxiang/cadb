@@ -2073,9 +2073,15 @@ static cadb_err_t pull_resume(transfer_ctx_t *ctx, const char *remote_path,
         err = verify_partial(ctx, remote_path, staging, info.size, chunk,
                              &match);
         if (err == CADB_OK && match) {
+            /* Resume at a 4096 boundary, not a chunk boundary: the
+             * chunk size is the verification granularity, and rounding
+             * down to it discarded a verified partial smaller than one
+             * chunk (200 KiB staging with the 256 KiB default resumed
+             * from zero on a real device). dd below addresses the
+             * remainder in 4096 blocks. */
             offset = info.size == total
                          ? total
-                         : (info.size / chunk) * chunk;
+                         : info.size & ~(uint64_t)4095u;
         }
     }
     if (err == CADB_OK && offset < total) {
@@ -2091,9 +2097,9 @@ static cadb_err_t pull_resume(transfer_ctx_t *ctx, const char *remote_path,
         }
         if (err == CADB_OK) {
             (void)snprintf(command, command_length,
-                           "dd if=%s bs=%zu skip=%llu 2>/dev/null",
-                           remote_path, chunk,
-                           (unsigned long long)(offset / chunk));
+                           "dd if=%s bs=4096 skip=%llu 2>/dev/null",
+                           remote_path,
+                           (unsigned long long)(offset / 4096u));
             memset(&consumer, 0, sizeof(consumer));
             consumer.ctx = ctx;
             consumer.file = fopen(staging, "ab");

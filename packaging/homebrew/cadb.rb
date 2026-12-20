@@ -1,6 +1,6 @@
 # Homebrew formula for libcadb, published via the weenas/homebrew-tap tap:
 #   brew install weenas/tap/cadb
-# The url points at the v1.0.0 tag tarball; sha256 must be updated to that
+# The url points at the v0.4.0 tag tarball; sha256 must be updated to that
 # tarball's hash once the tag is pushed (it cannot be known beforehand),
 # then copied to Formula/cadb.rb in the tap repository. See README.md in
 # this directory. To try locally:
@@ -8,7 +8,7 @@
 class Cadb < Formula
   desc "Lightweight C11 client library for talking directly to adbd over TCP"
   homepage "https://github.com/weenas/cadb"
-  url "https://github.com/weenas/cadb/archive/refs/tags/v1.0.0.tar.gz"
+  url "https://github.com/weenas/cadb/archive/refs/tags/v0.4.0.tar.gz"
   sha256 "a09571a16e2e3908a99a56877a681c98f4e951704384888106b7fc943ddd7702"
   license "MIT"
   head "https://github.com/weenas/cadb.git", branch: "main"

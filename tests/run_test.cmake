@@ -1,7 +1,0 @@
-execute_process(COMMAND "${TEST_EXE}" RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
-if(NOT rc EQUAL 0)
-  string(REPLACE "\n" " | " out1 "${out}")
-  string(REPLACE "\n" " | " err1 "${err}")
-  message("::error::FAILED ${TEST_NAME} rc=${rc} out=${out1} err=${err1}")
-  message(FATAL_ERROR "test failed")
-endif()

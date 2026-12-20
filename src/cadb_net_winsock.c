@@ -231,17 +231,12 @@ static cadb_err_t connect_winsock(void *context,
                     result = CADB_OK;
                     break;
                 }
-                if (WSAGetLastError() != WSAENOTCONN) {
-                    result = CADB_ERR_IO;
-                    break;
-                }
-                /* WSAPoll can report POLLERR/POLLHUP before SO_ERROR is
-                 * latched on Windows; keep waiting until the deadline. */
-                if (monotonic_ms() >= deadline_ms) {
-                    result = CADB_ERR_TIMEOUT;
-                    break;
-                }
-                Sleep(1u);
+                /* POLLOUT means the connect attempt completed; if the
+                 * socket is still not connected (SO_ERROR may lag on
+                 * Windows), it failed. Waiting again can consume the
+                 * error indication and misreport this as a timeout. */
+                result = CADB_ERR_IO;
+                break;
             }
         } else {
             result = rc == 0 ? CADB_OK : CADB_ERR_IO;

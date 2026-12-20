@@ -1,6 +1,7 @@
 # Installed app names and icons: feasibility findings
 
-**Status:** Phase 1 prototype; not a production feature or API proposal.
+**Status:** Name/icon feasibility plus version/storage-statistics validation;
+cross-device coverage remains incomplete.
 
 ## Findings
 
@@ -38,9 +39,55 @@ The sample includes multiple drawable classes, including vector and adaptive
 icons. It does not prove that every adaptive icon, OEM resource layout, or split
 configuration will decode correctly.
 
-## Performance sample
+## Package version and storage statistics validation
 
-Timings are single-device observations, not guarantees:
+The metadata helper obtains `PackageInfo.versionName` and
+`ApplicationInfo.storageUuid` from PackageManager, then calls the public
+`StorageStatsManager.queryStatsForPackage` method for user 0. Since
+`app_process` has no application context, it creates a minimal shell operation
+context and uses the existing system service. The API call was tested without
+granting permissions, changing app-ops, or changing device settings. It
+returned the real PackageManager version name and package counters on both
+connected TVs:
+
+| Device | Android / API | Package | versionName | app bytes | data bytes | cache bytes |
+| --- | --- | --- | --- | ---: | ---: | ---: |
+| Sony BRAVIA 4K VH22 | 12 / 31 | `com.google.android.youtube.tv` | `4.40.303` | 64,614,400 | 1,409,024 | 364,544 |
+| Google TV Streamer | 14 / 34 | `com.google.android.youtube.tv` | `8.02.302` | 85,964,288 | 21,254,144 | 18,268,160 |
+| Google TV Streamer | 14 / 34 | `com.netflix.ninja` | `13.2.4` | 98,747,904 | 0 | 0 |
+
+All returned volume UUIDs matched the PackageManager-reported default storage
+UUID. Directly passing that UUID string to the hidden binder returned zero data
+counters on these devices, while the public API correctly converts the default
+UUID and returned the values above. Production therefore goes through the
+public query method.
+
+ADB shell UID 2000 successfully queried stats on both devices. This does not
+prove other OEM builds grant the same access. `PACKAGE_USAGE_STATS` remains a
+system-level permission for ordinary apps, so permission rejection is returned
+as `CADB_ERR_PERMISSION_DENIED` and storage availability flags remain clear.
+API levels below 26 do not provide `StorageStatsManager`; storage fields are
+unavailable there while other metadata can still be returned.
+
+## Batch timing sample
+
+One warm helper run over the available third-party packages measured:
+
+| Device | User apps in batch | APK paths | Helper elapsed |
+| --- | ---: | ---: | ---: |
+| Sony BRAVIA 4K VH22, Android 12 | 21 (all available user apps) | 22 | 1.88 s |
+| Google TV Streamer, Android 14 | 32 | 70 | 2.21 s |
+
+The 32-app call remained in one helper launch and produced a 166 KiB framed
+result. These are single-device observations, not latency guarantees; actual
+ADB network time, cold-start effects, shared-UID packages, and OEM storage
+calculators can increase latency. Call the synchronous task on a worker thread
+and use its cancellation token and configured I/O timeout.
+
+## Earlier label/icon-only performance baseline
+
+The following measurements predate version and storage collection; timings are
+single-device observations, not guarantees:
 
 | Operation | Observed time |
 | --- | ---: |
@@ -49,7 +96,7 @@ Timings are single-device observations, not guarantees:
 | One shell batch containing 32 `pm path` queries | about 837–846 ms |
 | Metadata helper for 32 apps, warm | about 1,876 ms |
 | Metadata helper for 32 apps, first run | about 2,275 ms |
-| Estimated list + paths + metadata for 32 apps | about 3 seconds |
+| Estimated list + paths + label/icon metadata for 32 apps | about 3 seconds |
 
 Consequently, the current list API should remain fast and unchanged. Metadata
 should be exposed as a separate cancellable task (possibly item-by-item) so the
@@ -57,23 +104,25 @@ caller can show package names immediately and fill labels/icons as they arrive.
 This timing needs repetition across TV models and OS releases before setting a
 public latency contract.
 
-## Prototype safety bounds and open engineering work
+## Safety bounds and remaining validation
 
-The prototype validates package-name syntax and restricts device paths to
-expected APK locations; it rejects traversal segments. It caps batches at 32
-packages, 16 APK paths per package, labels at 4 KiB, individual PNGs at 128 KiB,
-PNG dimensions at 96 x 96, and aggregate metadata at 4 MiB. It encodes fields
-with explicit lengths and marks empty label/icon fields unavailable.
+The implementation validates package-name syntax and restricts device paths
+to expected APK locations, including adopted-storage app paths; traversal
+segments are rejected. It caps batches at 32 packages, 16 APK paths per
+package, labels and version names at 4 KiB each, individual PNGs at 128 KiB,
+PNG dimensions at 96 x 96, and aggregate returned metadata at 4 MiB. It encodes
+fields with explicit lengths and carries independent availability flags.
 
-These bounds constrain the helper's input and output, but **do not impose a
-hard limit on Android's internal resource-table parsing or drawable decoder
-memory**. Production design must address that risk, handle cancellation while
-the process is active, validate every transport write/read against partial
-progress and zero progress, and define reliable helper delivery and cleanup.
-The current prototype uses a transient DEX file under `/data/local/tmp`; it
-does not yet implement a CADB transport for delivering that DEX. We found no
-need for SYNC pull in this path. Any bounded SYNC push should be reviewed as a
-separate capability before implementation.
+These bounds constrain helper inputs and outputs, but **do not impose a hard
+limit on Android's internal resource-table parsing or drawable decoder memory**.
+Mock tests cover partial and zero-progress transport I/O, timeout, cancellation,
+truncated/malformed helper output, callback errors, and cleanup. Real-device
+testing exercised successful helper runs and temporary-file removal; the full
+CADB C task, timeout, and cancellation have not been validated against a real
+TV. Closing a cancelled ADB shell stream has not been confirmed to stop every
+OEM's `app_process` immediately. The helper DEX is pushed transiently under
+`/data/local/tmp`; APKs are not pulled to the host, and no SYNC pull API is
+used.
 
 ## Locale and compatibility gaps
 
@@ -81,33 +130,21 @@ separate capability before implementation.
   APIs; the helper used the framework default locale.
 - The TV locale was not changed, so the locale-change behavior is not yet
   device-verified.
-- No second Android TV / Google TV model or Android version was available for
-  comparison. The API 31 result cannot establish compatibility with older or
-  newer releases.
+- Version-name and storage behavior was checked on Sony Android 12/API 31 and
+  Google TV Streamer Android 14/API 34. Localized label/icon resource loading
+  across OEMs and Android versions is not comprehensively validated.
 - A split-installed YouTube TV package worked when all `pm path` results were
   loaded. Other split layouts and resource lookup edge cases remain untested.
 - Ordinary `pm list packages` output does not provide labels or icon bytes.
   Installed package metadata must be decoded from device-side resources or via
   a future supported Android-side mechanism.
 
-## Recommendation and next gates
+## Remaining validation
 
-Proceed to a separately reviewed API/design phase, not a production
-implementation yet. Preserve `cadb_task_query_apps` and its structure layout.
-Define a versioned metadata task with explicit per-field availability, bounded
-PNG callback/buffer ownership, task ID, standard errors, cancellation, timeout,
-and per-item failure semantics. Keep keyword filtering package-name-only.
-Metadata should be requested separately from the normal list and bounded by
-both per-icon and aggregate limits.
-
-Before production implementation, validate at least one additional TV/Google
-TV release and vendor, plus locale switching, ordinary PNG/vector/adaptive
-icons, split APKs, corruption, disconnect, timeout, and cancellation. Decide
-how the helper is delivered and whether the hidden API dependency is acceptable
-for the supported device matrix. If that dependency cannot meet the project's
-stability requirements, stop and evaluate a different Android-side mechanism
-before adding a public API.
-
-When implementation eventually passes upstream CI and device checks, release
-an immutable cadb version first; downstream clients can then update their pinned
-dependency without implementing ADB or resource parsing themselves.
+The public API, task handling, bounded helper transfer, and mock coverage are
+implemented on the downstream-debug branch. Before opening a PR, remaining
+device checks include a full CADB C-client run, permission-denial behavior on an
+OEM that restricts shell UID 2000, adopted-storage installs, locale changes,
+and cancellation/timeout while `app_process` is active. The two connected
+devices validate successful version and storage queries only; they do not
+represent the full Android TV / Google TV matrix.

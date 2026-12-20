@@ -3,7 +3,6 @@
 #include "cadb/adb.h"
 
 #include <assert.h>
-#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -12,6 +11,7 @@
 #include <windows.h>
 #else
 #include <pthread.h>
+#include <stdatomic.h>
 #endif
 
 typedef struct mock_net {
@@ -19,18 +19,31 @@ typedef struct mock_net {
     size_t incoming_length;
     size_t incoming_offset;
     uint32_t next_remote_id;
+#if defined(_WIN32)
+    volatile LONG lock;
+#else
     atomic_bool lock;
+#endif
 } mock_net_t;
 
 static void mock_lock(mock_net_t *m)
 {
+#if defined(_WIN32)
+    while (InterlockedExchange(&m->lock, 1) != 0) {
+    }
+#else
     while (atomic_exchange_explicit(&m->lock, true, memory_order_acquire)) {
     }
+#endif
 }
 
 static void mock_unlock(mock_net_t *m)
 {
+#if defined(_WIN32)
+    InterlockedExchange(&m->lock, 0);
+#else
     atomic_store_explicit(&m->lock, false, memory_order_release);
+#endif
 }
 
 /* Caller holds m->lock. */
@@ -165,7 +178,9 @@ int main(void)
     exec_job_t jobs[2];
     int i;
 
+#if !defined(_WIN32)
     atomic_init(&mock.lock, false);
+#endif
     assert(cadb_net_create(&nc, &net) == CADB_OK);
     assert(cadb_net_connect(net, &ep, 1000u, NULL, &ac.socket_handle) ==
            CADB_OK);

@@ -20,7 +20,7 @@ typedef struct cadb_inbound {
     uint32_t length;
     size_t offset;
     bool ack_sent;
-    uint8_t payload[];
+    uint8_t payload[1];
 } cadb_inbound_t;
 
 typedef enum cadb_open_state {

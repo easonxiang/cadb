@@ -1,0 +1,10 @@
+# Public libcadb_pairing symbols (optional cadb-pairing module). One per line, sorted.
+# See docs/api-stability.md before changing this list.
+cadb_pairing_decode_header
+cadb_pairing_decode_peer_info
+cadb_pairing_discovery_start
+cadb_pairing_discovery_stop
+cadb_pairing_encode_header
+cadb_pairing_encode_peer_info
+cadb_pairing_pair
+cadb_pairing_service_type

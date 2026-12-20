@@ -67,3 +67,19 @@ if(CADB_WITH_POSIX_NET OR CADB_WITH_WINSOCK_NET)
     set_tests_properties(cadb_test_integration_fake_adbd
         PROPERTIES TIMEOUT 60)
 endif()
+
+# Public API/ABI surface must match docs/api-symbols*.txt (and, for shared
+# builds on Linux/macOS, the exported dynamic symbols). See
+# docs/api-stability.md.
+set(CADB_PAIRING_LIBRARY_FILE "")
+if(CADB_BUILD_PAIRING)
+    set(CADB_PAIRING_LIBRARY_FILE "$<TARGET_FILE:cadb_pairing>")
+endif()
+add_test(NAME cadb_test_api_surface
+    COMMAND ${CMAKE_COMMAND}
+        -DSOURCE_DIR=${CMAKE_SOURCE_DIR}
+        -DLIBRARY_FILE=$<TARGET_FILE:cadb>
+        -DPAIRING_LIBRARY_FILE=${CADB_PAIRING_LIBRARY_FILE}
+        -DBUILD_SHARED=${BUILD_SHARED_LIBS}
+        -DSYSTEM_NAME=${CMAKE_SYSTEM_NAME}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/check_api_surface.cmake)

@@ -85,6 +85,14 @@ if(CADB_WITH_WINSOCK_NET)
     list(APPEND CADB_SOURCES src/cadb_net_winsock.c)
 endif()
 
+# ABI epoch for SOVERSION: major.minor while pre-1.0 (minor may break ABI),
+# major from 1.0 on. See docs/api-stability.md.
+if(PROJECT_VERSION_MAJOR EQUAL 0)
+    set(CADB_SOVERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
+else()
+    set(CADB_SOVERSION "${PROJECT_VERSION_MAJOR}")
+endif()
+
 add_library(cadb ${CADB_SOURCES})
 add_library(cadb::cadb ALIAS cadb)
 
@@ -102,7 +110,7 @@ set_target_properties(cadb PROPERTIES
     C_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON
     VERSION ${PROJECT_VERSION}
-    SOVERSION ${PROJECT_VERSION_MAJOR}
+    SOVERSION ${CADB_SOVERSION}
 )
 
 target_compile_definitions(cadb PRIVATE CADB_BUILDING_LIB)
@@ -143,10 +151,13 @@ if(CADB_BUILD_PAIRING)
         C_VISIBILITY_PRESET hidden
         VISIBILITY_INLINES_HIDDEN ON
         VERSION ${PROJECT_VERSION}
-        SOVERSION ${PROJECT_VERSION_MAJOR}
+        SOVERSION ${CADB_SOVERSION}
         EXPORT_NAME pairing
     )
     target_compile_definitions(cadb_pairing PRIVATE CADB_BUILDING_LIB)
+    if(NOT BUILD_SHARED_LIBS)
+        target_compile_definitions(cadb_pairing PUBLIC CADB_STATIC)
+    endif()
     target_link_libraries(cadb_pairing PUBLIC cadb::cadb)
     if(CADB_STRICT_WARNINGS)
         if(MSVC)
@@ -209,13 +220,44 @@ if(CADB_ENABLE_INSTALL)
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/cadb
     )
 
+    # pkg-config files. libdir/includedir may be absolute (e.g. Debian
+    # multiarch); only prefix-relative values get the ${prefix} treatment.
+    foreach(dir LIBDIR INCLUDEDIR)
+        if(IS_ABSOLUTE "${CMAKE_INSTALL_${dir}}")
+            set(CADB_PC_${dir} "${CMAKE_INSTALL_${dir}}")
+        else()
+            set(CADB_PC_${dir} "\${prefix}/${CMAKE_INSTALL_${dir}}")
+        endif()
+    endforeach()
+    if(BUILD_SHARED_LIBS)
+        set(CADB_PC_CFLAGS "")
+        set(CADB_PC_LIBS_PRIVATE "")
+    else()
+        # Static consumers must not see __declspec(dllimport) declarations.
+        set(CADB_PC_CFLAGS " -DCADB_STATIC")
+        if(WIN32 AND CADB_WITH_WINSOCK_NET)
+            set(CADB_PC_LIBS_PRIVATE "\nLibs.private: -lws2_32")
+        else()
+            set(CADB_PC_LIBS_PRIVATE "")
+        endif()
+    endif()
+
     configure_file(
         ${CMAKE_CURRENT_SOURCE_DIR}/cmake/cadb.pc.in
         ${CMAKE_CURRENT_BINARY_DIR}/cadb.pc
         @ONLY
     )
-
     install(FILES ${CMAKE_CURRENT_BINARY_DIR}/cadb.pc
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig
     )
+    if(CADB_BUILD_PAIRING)
+        configure_file(
+            ${CMAKE_CURRENT_SOURCE_DIR}/cmake/cadb-pairing.pc.in
+            ${CMAKE_CURRENT_BINARY_DIR}/cadb-pairing.pc
+            @ONLY
+        )
+        install(FILES ${CMAKE_CURRENT_BINARY_DIR}/cadb-pairing.pc
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig
+        )
+    endif()
 endif()

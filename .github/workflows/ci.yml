@@ -270,6 +270,7 @@ jobs:
       - name: Build AAR and run unit tests
         working-directory: bindings/kotlin
         run: |
+          chmod +x ./gradlew
           ./gradlew :cadb-android:assembleRelease :cadb-android:testReleaseUnitTest :cadb-android:publishToMavenLocal --no-daemon
       - name: Upload AAR
         uses: actions/upload-artifact@v4

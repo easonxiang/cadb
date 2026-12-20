@@ -261,3 +261,23 @@ if(CADB_ENABLE_INSTALL)
         )
     endif()
 endif()
+
+option(CADB_BUILD_DOCS "Build Doxygen API documentation (docs target)" OFF)
+if(CADB_BUILD_DOCS)
+    find_package(Doxygen)
+    if(DOXYGEN_FOUND)
+        configure_file(
+            ${CMAKE_CURRENT_SOURCE_DIR}/docs/Doxyfile.in
+            ${CMAKE_CURRENT_BINARY_DIR}/Doxyfile
+            @ONLY
+        )
+        add_custom_target(docs
+            COMMAND ${DOXYGEN_EXECUTABLE} ${CMAKE_CURRENT_BINARY_DIR}/Doxyfile
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            COMMENT "Generating libcadb API documentation with Doxygen"
+            VERBATIM
+        )
+    else()
+        message(WARNING "CADB_BUILD_DOCS=ON but Doxygen was not found; docs target not created")
+    endif()
+endif()

@@ -305,7 +305,7 @@ Before 1.0, source and binary compatibility are not guaranteed. Downstream apps
 should pin an immutable release tag or full commit SHA and update deliberately;
 do not track the moving `main` branch. Versioning, ABI/SOVERSION rules, symbol
 surface, and deprecation policy are documented in
-[API and ABI stability](docs/api-stability.md).
+[API and ABI stability](docs/api-stability.md). See the [integration guide](docs/integration.md) for CMake, pkg-config, SPM, Maven, and manual FFI consumption, and build the Doxygen API reference with `-DCADB_BUILD_DOCS=ON` (target `docs`).
 
 ### Option 3: pkg-config
 

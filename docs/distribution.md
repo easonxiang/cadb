@@ -90,6 +90,11 @@ workflow on every `vX.Y.Z` tag, signed with the project GPG key
 (secrets `MAVEN_CENTRAL_USERNAME`/`MAVEN_CENTRAL_PASSWORD`,
 `GPG_PRIVATE_KEY`/`GPG_PASSPHRASE`), via the Central Portal staging
 API. Central may take a while to sync after the workflow finishes.
+Manual `workflow_dispatch` runs publish to Maven Central only when the
+`publish_maven` input is set, which backfills a release whose tag
+predates the Maven job (for example v0.4.0) without moving the tag.
+The GitHub Release also carries a `SHA256SUMS` file covering every
+attached archive; verify downloads with `sha256sum -c SHA256SUMS`.
 
 ## vcpkg (draft overlay port)
 

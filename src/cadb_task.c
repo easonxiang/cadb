@@ -67,6 +67,13 @@ static void finish_task(cadb_task_runner_t *runner, cadb_task_info_t *out_task,
 typedef struct task_progress_context {
     cadb_task_runner_t *runner;
     uint64_t task_id;
+    /* Aggregated split-install progress: bytes from completed files and
+     * the total across every APK in the set. */
+    uint64_t completed_base;
+    uint64_t total_bytes;
+    bool aggregate;
+    uint32_t last_percent;
+    bool emitted;
 } task_progress_context_t;
 
 static cadb_err_t forward_task_progress(void *context,
@@ -74,10 +81,28 @@ static cadb_err_t forward_task_progress(void *context,
 {
     task_progress_context_t *task_context = context;
 
+    cadb_progress_t aggregated;
+
     if (task_context == NULL || task_context->runner == NULL ||
         task_context->runner->config.progress == NULL) {
         return CADB_OK;
     }
+    if (task_context->aggregate) {
+        aggregated.completed_bytes =
+            task_context->completed_base + progress->completed_bytes;
+        if (aggregated.completed_bytes > task_context->total_bytes) {
+            aggregated.completed_bytes = task_context->total_bytes;
+        }
+        aggregated.total_bytes = task_context->total_bytes;
+        aggregated.percent =
+            aggregated.total_bytes > 0u
+                ? (uint32_t)(aggregated.completed_bytes * 100u /
+                             aggregated.total_bytes)
+                : 100u;
+        progress = &aggregated;
+    }
+    task_context->emitted = true;
+    task_context->last_percent = progress->percent;
     return task_context->runner->config.progress(
         task_context->runner->config.progress_context, task_context->task_id,
         progress);
@@ -342,68 +367,219 @@ cadb_err_t cadb_task_query_device(cadb_task_runner_t *runner,
     return CADB_OK;
 }
 
-cadb_err_t cadb_task_install_apk(cadb_task_runner_t *runner,
-                                 const cadb_install_apk_request_t *request,
-                                 const cadb_cancel_t *cancel,
-                                 cadb_task_info_t *out_task)
+typedef struct install_request_view {
+    const char *const *local_apk_paths;
+    const char *const *remote_temp_paths;
+    size_t apk_count;
+    char *install_output;
+    size_t install_output_capacity;
+    size_t *install_output_length;
+    bool *install_output_truncated;
+    cadb_task_kind_t kind;
+    bool multiple;
+} install_request_view_t;
+
+static cadb_err_t local_file_size(const char *path, uint64_t *out_size)
 {
-    cadb_err_t err;
+    FILE *file = fopen(path, "rb");
+    long size;
+
+    if (file == NULL) {
+        return CADB_ERR_IO;
+    }
+    if (fseek(file, 0, SEEK_END) != 0 || (size = ftell(file)) < 0 ||
+        (uint64_t)size > UINT32_MAX) {
+        (void)fclose(file);
+        return CADB_ERR_IO;
+    }
+    (void)fclose(file);
+    *out_size = (uint64_t)size;
+    return CADB_OK;
+}
+
+/* Removes every listed remote temp file best effort, continuing past
+ * individual failures. Returns the first cleanup error, if any. */
+static cadb_err_t cleanup_remote_files(cadb_task_runner_t *runner,
+                                       const char *const *remote_paths,
+                                       size_t count)
+{
+    cadb_err_t first_err = CADB_OK;
+    size_t i;
+
+    for (i = 0; i < count; ++i) {
+        cadb_err_t err = cadb_sync_remove_remote(runner->config.sync,
+                                                 remote_paths[i], NULL);
+        if (first_err == CADB_OK && err != CADB_OK) {
+            first_err = err;
+        }
+    }
+    return first_err;
+}
+
+static cadb_err_t task_install_common(cadb_task_runner_t *runner,
+                                      const install_request_view_t *request,
+                                      const cadb_cancel_t *cancel,
+                                      cadb_task_info_t *out_task)
+{
+    cadb_err_t err = CADB_OK;
     cadb_err_t cleanup_err = CADB_OK;
     cadb_task_stage_t stage = CADB_TASK_STAGE_NONE;
     cadb_task_stage_t primary_stage = CADB_TASK_STAGE_NONE;
-    bool cleanup_attempted = false;
-    char command[1400];
+    char *command = NULL;
     uint8_t response[2048];
     size_t length = 0;
     uint64_t task_id = runner != NULL ? runner->next_id++ : 0u;
-    task_progress_context_t progress_context = {runner, task_id};
+    task_progress_context_t progress_context = {runner, task_id, 0u, 0u,
+                                                false, 0u, false};
     cadb_shell_v2_result_t shell_result = {0};
+    uint64_t file_sizes[CADB_INSTALL_MULTIPLE_MAX_APKS] = {0};
+    size_t pushed = 0;
+    size_t i;
 
-    if (request != NULL && request->install_output_length != NULL) {
+    if (request->install_output_length != NULL) {
         *request->install_output_length = 0;
     }
-    if (request != NULL && request->install_output_truncated != NULL) {
+    if (request->install_output_truncated != NULL) {
         *request->install_output_truncated = false;
     }
-    if (request != NULL && request->install_output != NULL &&
+    if (request->install_output != NULL &&
         request->install_output_capacity > 0u) {
         request->install_output[0] = '\0';
     }
 
-    if (runner == NULL || runner->config.sync == NULL || request == NULL ||
-        request->local_apk_path == NULL ||
+    if (runner == NULL || runner->config.sync == NULL ||
+        request->local_apk_paths == NULL ||
+        request->remote_temp_paths == NULL || request->apk_count == 0u ||
+        request->apk_count > CADB_INSTALL_MULTIPLE_MAX_APKS ||
         (request->install_output == NULL &&
-         request->install_output_capacity > 0u) ||
-        !cadb_is_safe_remote_path(request->remote_temp_path)) {
+         request->install_output_capacity > 0u)) {
         err = CADB_ERR_INVALID_ARGUMENT;
         goto done;
+    }
+    for (i = 0; i < request->apk_count; ++i) {
+        size_t j;
+
+        if (request->local_apk_paths[i] == NULL ||
+            request->local_apk_paths[i][0] == '\0' ||
+            !cadb_is_safe_remote_path(request->remote_temp_paths[i]) ||
+            (request->multiple &&
+             strlen(request->remote_temp_paths[i]) > 1190u)) {
+            err = CADB_ERR_INVALID_ARGUMENT;
+            goto done;
+        }
+        for (j = i + 1u; j < request->apk_count; ++j) {
+            if (request->remote_temp_paths[j] != NULL &&
+                strcmp(request->remote_temp_paths[i],
+                       request->remote_temp_paths[j]) == 0) {
+                err = CADB_ERR_INVALID_ARGUMENT;
+                goto done;
+            }
+        }
+    }
+
+    /* Build the install command up front so an over-long command fails
+     * before any file is transferred. */
+    {
+        const char *prefix = request->multiple
+                                 ? "pm install-multiple -r --"
+                                 : "pm install -r --";
+        size_t command_length = strlen(prefix);
+        size_t offset;
+        uint32_t max_payload = cadb_get_max_payload(runner->config.adb);
+
+        for (i = 0; i < request->apk_count; ++i) {
+            command_length += 1u + strlen(request->remote_temp_paths[i]);
+        }
+        if (max_payload > 0u &&
+            command_length + strlen("shell,v2:") + 1u > max_payload) {
+            err = CADB_ERR_INVALID_ARGUMENT;
+            goto done;
+        }
+        command = malloc(command_length + 1u);
+        if (command == NULL) {
+            err = CADB_ERR_NO_MEMORY;
+            goto done;
+        }
+        memcpy(command, prefix, strlen(prefix));
+        offset = strlen(prefix);
+        for (i = 0; i < request->apk_count; ++i) {
+            size_t path_length = strlen(request->remote_temp_paths[i]);
+
+            command[offset++] = ' ';
+            memcpy(command + offset, request->remote_temp_paths[i],
+                   path_length);
+            offset += path_length;
+        }
+        command[offset] = '\0';
     }
 
     stage = CADB_TASK_STAGE_FILE_TRANSFER;
-    report_task_update(runner, task_id, CADB_TASK_INSTALL_APK, stage, CADB_TASK_RUNNING, CADB_OK,
-                       CADB_OK);
-    err = cadb_sync_push_file_with_progress_ex(
-        runner->config.sync, request->local_apk_path,
-        request->remote_temp_path, 0644u,
-        runner->config.progress != NULL ? forward_task_progress : NULL,
-        &progress_context, cancel, &cleanup_err, &cleanup_attempted);
-    if (err != CADB_OK) {
-        if (cleanup_attempted) {
-            report_task_update(runner, task_id, CADB_TASK_INSTALL_APK, CADB_TASK_STAGE_CLEANUP,
-                               CADB_TASK_RUNNING, err, cleanup_err);
+    report_task_update(runner, task_id, request->kind, stage,
+                       CADB_TASK_RUNNING, CADB_OK, CADB_OK);
+
+    /* Check every local file before transferring any of them, and total
+     * their sizes for aggregated progress reporting. */
+    for (i = 0; i < request->apk_count; ++i) {
+        err = local_file_size(request->local_apk_paths[i], &file_sizes[i]);
+        if (err != CADB_OK) {
+            goto done;
         }
-        goto done;
+        progress_context.total_bytes += file_sizes[i];
+    }
+    progress_context.aggregate = request->multiple;
+
+    for (i = 0; i < request->apk_count; ++i) {
+        cadb_err_t push_cleanup_err = CADB_OK;
+        bool push_cleanup_attempted = false;
+
+        err = cadb_sync_push_file_with_progress_ex(
+            runner->config.sync, request->local_apk_paths[i],
+            request->remote_temp_paths[i], 0644u,
+            runner->config.progress != NULL ? forward_task_progress : NULL,
+            &progress_context, cancel, &push_cleanup_err,
+            &push_cleanup_attempted);
+        if (err != CADB_OK) {
+            /* The failed push already attempted removal of its own remote
+             * file; remove the splits pushed before it as well. */
+            cleanup_err = cleanup_remote_files(
+                runner, request->remote_temp_paths, pushed);
+            if (cleanup_err == CADB_OK) {
+                cleanup_err = push_cleanup_err;
+            }
+            if (pushed > 0u || push_cleanup_attempted) {
+                report_task_update(runner, task_id, request->kind,
+                                   CADB_TASK_STAGE_CLEANUP, CADB_TASK_RUNNING,
+                                   err, cleanup_err);
+            }
+            goto done;
+        }
+        pushed++;
+        progress_context.completed_base += file_sizes[i];
+    }
+
+    /* Empty trailing splits produce no transfer progress; report the
+     * completed aggregate once so observers reach 100%. */
+    if (request->multiple && runner->config.progress != NULL &&
+        (!progress_context.emitted ||
+         progress_context.last_percent < 100u)) {
+        cadb_progress_t progress = {progress_context.total_bytes,
+                                    progress_context.total_bytes, 100u};
+
+        err = runner->config.progress(runner->config.progress_context,
+                                      task_id, &progress);
+        if (err != CADB_OK) {
+            cleanup_err = cleanup_remote_files(
+                runner, request->remote_temp_paths, pushed);
+            report_task_update(runner, task_id, request->kind,
+                               CADB_TASK_STAGE_CLEANUP, CADB_TASK_RUNNING,
+                               err, cleanup_err);
+            goto done;
+        }
     }
 
     stage = CADB_TASK_STAGE_INSTALL_COMMAND;
-    report_task_update(runner, task_id, CADB_TASK_INSTALL_APK, stage, CADB_TASK_RUNNING, CADB_OK,
-                       CADB_OK);
-    if (snprintf(command, sizeof(command), "pm install -r -- %s",
-                 request->remote_temp_path) >= (int)sizeof(command)) {
-        err = CADB_ERR_INVALID_ARGUMENT;
-        goto cleanup;
-    }
-
+    report_task_update(runner, task_id, request->kind, stage,
+                       CADB_TASK_RUNNING, CADB_OK, CADB_OK);
     err = run_shell(runner, command, response, sizeof(response), &length,
                     &shell_result, cancel);
     if (err == CADB_ERR_COMMAND_FAILED) {
@@ -435,13 +611,12 @@ cadb_err_t cadb_task_install_apk(cadb_task_runner_t *runner,
         stage = CADB_TASK_STAGE_COMPLETE;
     }
 
-cleanup:
     primary_stage = stage;
     stage = CADB_TASK_STAGE_CLEANUP;
-    report_task_update(runner, task_id, CADB_TASK_INSTALL_APK, stage, CADB_TASK_RUNNING, CADB_OK,
-                       CADB_OK);
-    cleanup_err = cadb_sync_remove_remote(runner->config.sync,
-                                          request->remote_temp_path, NULL);
+    report_task_update(runner, task_id, request->kind, stage,
+                       CADB_TASK_RUNNING, CADB_OK, CADB_OK);
+    cleanup_err = cleanup_remote_files(runner, request->remote_temp_paths,
+                                       pushed);
     if (err == CADB_OK && cleanup_err != CADB_OK) {
         err = cleanup_err;
         stage = CADB_TASK_STAGE_CLEANUP;
@@ -452,20 +627,71 @@ cleanup:
         stage = CADB_TASK_STAGE_COMPLETE;
     }
 done:
-    finish_task_with_id(out_task, CADB_TASK_INSTALL_APK, stage, err, task_id);
+    free(command);
+    finish_task_with_id(out_task, request->kind, stage, err, task_id);
     if (out_task != NULL) {
         out_task->cleanup_result = cleanup_err;
-        report_task_update(runner, task_id, CADB_TASK_INSTALL_APK, out_task->stage, out_task->state,
-                           out_task->result, out_task->cleanup_result);
+        report_task_update(runner, task_id, request->kind, out_task->stage,
+                           out_task->state, out_task->result,
+                           out_task->cleanup_result);
     } else {
         cadb_task_state_t state =
             err == CADB_OK
                 ? CADB_TASK_SUCCEEDED
                 : ((err == CADB_ERR_CANCELLED) ? CADB_TASK_CANCELLED
                                                : CADB_TASK_FAILED);
-        report_task_update(runner, task_id, CADB_TASK_INSTALL_APK, stage, state, err, cleanup_err);
+        report_task_update(runner, task_id, request->kind, stage, state, err,
+                           cleanup_err);
     }
     return err;
+}
+
+cadb_err_t cadb_task_install_apk(cadb_task_runner_t *runner,
+                                 const cadb_install_apk_request_t *request,
+                                 const cadb_cancel_t *cancel,
+                                 cadb_task_info_t *out_task)
+{
+    const char *local_paths[1];
+    const char *remote_paths[1];
+    install_request_view_t view = {0};
+
+    if (request == NULL) {
+        view.kind = CADB_TASK_INSTALL_APK;
+        return task_install_common(runner, &view, cancel, out_task);
+    }
+    local_paths[0] = request->local_apk_path;
+    remote_paths[0] = request->remote_temp_path;
+    view.local_apk_paths = local_paths;
+    view.remote_temp_paths = remote_paths;
+    view.apk_count = 1u;
+    view.install_output = request->install_output;
+    view.install_output_capacity = request->install_output_capacity;
+    view.install_output_length = request->install_output_length;
+    view.install_output_truncated = request->install_output_truncated;
+    view.kind = CADB_TASK_INSTALL_APK;
+    view.multiple = false;
+    return task_install_common(runner, &view, cancel, out_task);
+}
+
+cadb_err_t cadb_task_install_multiple(
+    cadb_task_runner_t *runner,
+    const cadb_install_multiple_request_t *request,
+    const cadb_cancel_t *cancel, cadb_task_info_t *out_task)
+{
+    install_request_view_t view = {0};
+
+    view.kind = CADB_TASK_INSTALL_MULTIPLE;
+    view.multiple = true;
+    if (request != NULL) {
+        view.local_apk_paths = request->local_apk_paths;
+        view.remote_temp_paths = request->remote_temp_paths;
+        view.apk_count = request->apk_count;
+        view.install_output = request->install_output;
+        view.install_output_capacity = request->install_output_capacity;
+        view.install_output_length = request->install_output_length;
+        view.install_output_truncated = request->install_output_truncated;
+    }
+    return task_install_common(runner, &view, cancel, out_task);
 }
 
 #define CADB_APP_LIST_CAPTURE_CAPACITY (64u * 1024u)

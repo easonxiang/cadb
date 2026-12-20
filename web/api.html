@@ -251,7 +251,7 @@
 <article class="api-entry">
 <h3 class="api-definition"><strong><code>cadb_task_kind_t</code></strong></h3>
 <dl class="api-details">
-<div><dt>Values</dt><dd><code>INSTALL_APK=1</code>, <code>QUERY_DEVICE=2</code>, <code>SEND_KEY=3</code>, <code>SEND_TEXT=4</code>, <code>EXEC_COMMAND=5</code></dd></div>
+<div><dt>Values</dt><dd><code>INSTALL_APK=1</code>, <code>QUERY_DEVICE=2</code>, <code>SEND_KEY=3</code>, <code>SEND_TEXT=4</code>, <code>EXEC_COMMAND=5</code>, <code>INSTALL_MULTIPLE=12</code></dd></div>
 <div><dt>Meaning</dt><dd>Kind of synchronous task.</dd></div>
 </dl>
 </article>
@@ -368,6 +368,13 @@
 <dl class="api-details">
 <div><dt>Fields</dt><dd>local/remote paths, optional package, install output buffer, length and truncation outputs</dd></div>
 <div><dt>Contract</dt><dd>Strings are borrowed for the call; remote temp cleanup result is reported separately.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<h3 class="api-definition"><strong><code>cadb_install_multiple_request_t</code></strong></h3>
+<dl class="api-details">
+<div><dt>Fields</dt><dd>local/remote path arrays, <code>apk_count</code> (1–64), optional package, install output buffer, length and truncation outputs</dd></div>
+<div><dt>Contract</dt><dd>Arrays and strings are borrowed for the call; remote paths must be distinct; every pushed temp file is cleaned up best effort.</dd></div>
 </dl>
 </article>
 <article class="api-entry">
@@ -683,6 +690,13 @@
 <dl class="api-details">
 <div><dt>Purpose</dt><dd>Pushes the APK, invokes installation, then attempts remote temp-file cleanup.</dd></div>
 <div><dt>Output / special result</dt><dd>Task ID/stage/result; cleanup error is separate in <code>cleanup_result</code>; install output can be truncated.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_task_install_multiple( cadb_task_runner_t *runner, const cadb_install_multiple_request_t *request, const cadb_cancel_t *cancel, cadb_task_info_t *out_task)</code></strong></p>
+<dl class="api-details">
+<div><dt>Purpose</dt><dd>Pushes every split APK, installs them together with <code>pm install-multiple -r</code>, then attempts remote temp-file cleanup for all splits.</dd></div>
+<div><dt>Output / special result</dt><dd>Task ID/stage/result with kind <code>INSTALL_MULTIPLE</code>; transfer progress is aggregated across splits; cleanup error is separate in <code>cleanup_result</code>.</dd></div>
 </dl>
 </article>
 <article class="api-entry">

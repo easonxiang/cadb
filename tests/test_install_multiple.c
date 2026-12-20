@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: MIT */
 #undef NDEBUG
-#define _POSIX_C_SOURCE 200809L
 #include "cadb/sync.h"
 #include "cadb/task.h"
 
@@ -8,7 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
+#include "test_temp_file.h"
 
 typedef struct mock_peer {
     uint8_t incoming[131072];
@@ -290,22 +289,20 @@ typedef struct fixture {
 
 static void make_local_file(char *path, size_t capacity, size_t size)
 {
-    int file;
+    FILE *file;
     size_t written = 0;
     uint8_t data[64];
 
-    (void)snprintf(path, capacity, "/tmp/cadb-split-XXXXXX");
-    file = mkstemp(path);
-    assert(file >= 0);
+    file = cadb_test_create_temp_file(path, capacity, "cadb-split");
     memset(data, 'S', sizeof(data));
     while (written < size) {
         size_t chunk = size - written < sizeof(data) ? size - written
                                                      : sizeof(data);
-        ssize_t count = write(file, data, chunk);
-        assert(count > 0);
-        written += (size_t)count;
+        size_t count = fwrite(data, 1u, chunk, file);
+        assert(count > 0u);
+        written += count;
     }
-    assert(close(file) == 0);
+    assert(fclose(file) == 0);
 }
 
 static void fixture_init(fixture_t *fixture)
@@ -355,7 +352,7 @@ static void fixture_destroy(fixture_t *fixture)
     cadb_net_close(fixture->net, fixture->socket_handle);
     cadb_net_destroy(fixture->net);
     for (i = 0; i < 3u; ++i) {
-        assert(unlink(fixture->local_paths[i]) == 0);
+        assert(remove(fixture->local_paths[i]) == 0);
     }
 }
 
@@ -521,7 +518,7 @@ static void check_invalid_requests(void)
     assert(cadb_task_install_multiple(fixture.runner, &request, NULL,
                                       &task) == CADB_ERR_INVALID_ARGUMENT);
     remotes[1] = "/data/local/tmp/split_config.apk";
-    locals[1] = "/tmp/cadb-split-missing-file.apk";
+    locals[1] = "cadb-split-missing-file.apk";
     assert(cadb_task_install_multiple(fixture.runner, &request, NULL,
                                       &task) == CADB_ERR_IO);
     /* Missing local file is caught before any transfer or cleanup. */

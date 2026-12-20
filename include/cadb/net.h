@@ -45,7 +45,8 @@ typedef struct cadb_net_ops {
 
 /**
  * Transport configuration.
- * - ops == NULL selects the built-in POSIX TCP backend (if compiled in), or
+ * - ops == NULL selects the built-in POSIX or Winsock TCP backend (if
+ *   compiled in), or
  *   returns CADB_ERR_NOT_SUPPORTED and leaves *out_net == NULL when no
  *   built-in backend is available.
  * - ops and context are borrowed and must outlive cadb_net_t.
@@ -54,7 +55,8 @@ typedef struct cadb_net_ops {
  * - send/receive callbacks may return partial progress; cadb loops until the
  *   requested byte count is transferred. Each callback invocation must obey
  *   its own timeout and cancellation arguments.
- * - The built-in POSIX backend accepts numeric IPv4/IPv6 hosts only so DNS
+ * - The built-in POSIX/Winsock backends accept numeric IPv4/IPv6 hosts
+ *   only so DNS
  *   resolution cannot block beyond the configured deadline or ignore cancel.
  *   Custom transports may resolve hostnames if they honor timeout/cancel.
  * - timeout_ms == 0 selects default_timeout_ms (defaults to 10000 ms if 0).

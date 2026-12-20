@@ -1,13 +1,12 @@
 /* SPDX-License-Identifier: MIT */
 #undef NDEBUG
-#define _POSIX_C_SOURCE 200809L
 #include "cadb/sync.h"
 
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
+#include "test_temp_file.h"
 
 typedef struct mock_peer {
     uint8_t incoming[262144];
@@ -402,16 +401,12 @@ static void check_list(void)
 static void check_pull(void)
 {
     fixture_t fixture;
-    char path[] = "/tmp/cadb-sync-pull-XXXXXX";
-    int fd = mkstemp(path);
+    char path[64];
     FILE *file;
     char content[64];
     size_t read_length;
 
-    assert(fd >= 0);
-    assert(close(fd) == 0);
-    assert(unlink(path) == 0);
-
+    cadb_test_make_temp_path(path, sizeof(path), "cadb-sync-pull");
     fixture_init(&fixture);
     fixture.peer.stat_mode = 0100644u;
     fixture.peer.stat_size = 11u;
@@ -428,7 +423,7 @@ static void check_pull(void)
     assert(fixture.peer.last_progress.completed_bytes == 11u);
     assert(fixture.peer.last_progress.total_bytes == 11u);
     assert(fixture.peer.last_progress.percent == 100u);
-    assert(unlink(path) == 0);
+    assert(remove(path) == 0);
 
     /* Empty file is created with a final 100% progress call. */
     fixture.peer.stat_size = 0u;
@@ -436,33 +431,30 @@ static void check_pull(void)
     fixture.peer.progress_calls = 0u;
     assert(cadb_sync_pull_file(fixture.sync, "/data/local/tmp/empty", path,
                                NULL) == CADB_OK);
-    assert(access(path, F_OK) == 0);
+    assert(cadb_test_file_exists(path));
     assert(fixture.peer.last_progress.percent == 100u);
-    assert(unlink(path) == 0);
+    assert(remove(path) == 0);
 
     /* Missing remote file fails before creating the local file. */
     fixture.peer.stat_mode = 0u;
     assert(cadb_sync_pull_file(fixture.sync, "/data/local/tmp/missing",
                                path, NULL) == CADB_ERR_IO);
-    assert(access(path, F_OK) != 0);
+    assert(!cadb_test_file_exists(path));
 
     /* Directory pull is rejected before creating the local file. */
     fixture.peer.stat_mode = 0040755u;
     assert(cadb_sync_pull_file(fixture.sync, "/data/local/tmp", path,
                                NULL) == CADB_ERR_INVALID_ARGUMENT);
-    assert(access(path, F_OK) != 0);
+    assert(!cadb_test_file_exists(path));
     fixture_destroy(&fixture);
 }
 
 static void check_pull_fail_and_cancel(void)
 {
     fixture_t fixture;
-    char path[] = "/tmp/cadb-sync-pull-fail-XXXXXX";
-    int fd = mkstemp(path);
+    char path[64];
 
-    assert(fd >= 0);
-    assert(close(fd) == 0);
-    assert(unlink(path) == 0);
+    cadb_test_make_temp_path(path, sizeof(path), "cadb-sync-pull-fail");
 
     /* FAIL on RECV: stat succeeds, recv fails, no local file remains.
      * fail_next is consumed by the first request, so arm it via a stat
@@ -473,7 +465,7 @@ static void check_pull_fail_and_cancel(void)
     fixture.peer.fail_message = "No such file or directory";
     assert(cadb_sync_pull_file(fixture.sync, "/data/local/tmp/a.txt", path,
                                NULL) == CADB_ERR_IO);
-    assert(access(path, F_OK) != 0);
+    assert(!cadb_test_file_exists(path));
     fixture_destroy(&fixture);
 
     /* Progress callback cancellation removes the partial local file. */
@@ -485,7 +477,7 @@ static void check_pull_fail_and_cancel(void)
     fixture.peer.progress_error = CADB_ERR_CANCELLED;
     assert(cadb_sync_pull_file(fixture.sync, "/data/local/tmp/a.txt", path,
                                NULL) == CADB_ERR_CANCELLED);
-    assert(access(path, F_OK) != 0);
+    assert(!cadb_test_file_exists(path));
     fixture_destroy(&fixture);
 }
 

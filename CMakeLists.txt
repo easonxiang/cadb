@@ -36,6 +36,11 @@ if(CADB_COVERAGE)
     endif()
 endif()
 
+if(WIN32)
+    # Keep DLLs beside test/example executables so CTest can load them.
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+endif()
+
 if(CADB_ENABLE_SANITIZERS)
     if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang|AppleClang" AND NOT MSVC)
         add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)

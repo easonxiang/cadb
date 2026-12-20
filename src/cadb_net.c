@@ -27,7 +27,9 @@ cadb_err_t cadb_net_create(const cadb_net_config_t *config, cadb_net_t **out_net
             return CADB_ERR_INVALID_ARGUMENT;
         }
     } else {
-#if defined(CADB_WITH_POSIX_NET)
+#if defined(CADB_WITH_WINSOCK_NET)
+        ops = cadb_net_winsock_ops();
+#elif defined(CADB_WITH_POSIX_NET)
         ops = cadb_net_posix_ops();
 #else
         return CADB_ERR_NOT_SUPPORTED;

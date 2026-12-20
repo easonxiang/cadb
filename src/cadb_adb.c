@@ -2,13 +2,47 @@
 #include "cadb/adb.h"
 #include "cadb_internal.h"
 
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define CADB_CLOSED_STREAM_CACHE 16u
 #define CADB_DEFAULT_BANNER "host::features=shell_v2,cmd"
 #define CADB_DEFAULT_IO_TIMEOUT_MS 10000u
+#define CADB_MAX_STREAMS 64u
+#define CADB_STREAM_QUEUE_MAX 128u
+
+typedef struct cadb_inbound {
+    struct cadb_inbound *next;
+    uint32_t command;
+    uint32_t length;
+    size_t offset;
+    bool ack_sent;
+    uint8_t payload[1];
+} cadb_inbound_t;
+
+typedef enum cadb_open_state {
+    CADB_OPEN_PENDING = 0,
+    CADB_OPEN_READY = 1,
+    CADB_OPEN_REJECTED = 2
+} cadb_open_state_t;
+
+struct cadb_stream {
+    cadb_t *adb;
+    struct cadb_stream *next;
+    uint32_t local_id;
+    uint32_t remote_id;
+    cadb_open_state_t open_state;
+    cadb_inbound_t *queue_head;
+    cadb_inbound_t *queue_tail;
+    size_t queue_count;
+    bool remote_closed;
+    bool eof;
+    bool closed;
+    atomic_bool in_use;
+};
 
 struct cadb_session {
     cadb_config_t config;
@@ -17,32 +51,75 @@ struct cadb_session {
     uint32_t closed_local[CADB_CLOSED_STREAM_CACHE];
     uint32_t closed_remote[CADB_CLOSED_STREAM_CACHE];
     size_t closed_next;
-    bool stream_open;
+    cadb_stream_t *streams;
+    size_t stream_count;
+    cadb_err_t session_error;
     char peer_banner[1024];
-    bool connect_started;
+    atomic_bool connect_started;
     bool connected;
+    /* Short-held lock for the stream list, queues, and session state. */
+    atomic_bool lock;
+    /* Serializes whole packets on the wire. */
+    atomic_bool send_lock;
+    /* Serializes packet assembly; held across one receive wait so a
+     * packet is never split between two pumping threads. Partial
+     * packet state below survives timeout/cancellation returns. */
+    atomic_bool recv_lock;
+    uint8_t rx_header[CADB_HEADER_SIZE];
+    size_t rx_header_len;
+    bool rx_header_done;
+    uint32_t rx_command;
+    uint32_t rx_arg0;
+    uint32_t rx_arg1;
+    uint32_t rx_payload_length;
+    uint32_t rx_checksum;
+    size_t rx_payload_done;
+    uint8_t *rx_payload;
 };
 
-struct cadb_stream {
-    cadb_t *adb;
-    uint32_t local_id;
-    uint32_t remote_id;
-    uint8_t *read_buf;
-    size_t read_cap;
-    size_t read_len;
-    size_t read_off;
-    bool closed;
-    /* Partial packet state for cadb_stream_poll_packet(). */
-    uint8_t poll_header[CADB_HEADER_SIZE];
-    size_t poll_header_len;
-    uint32_t poll_command;
-    uint32_t poll_arg0;
-    uint32_t poll_arg1;
-    uint32_t poll_payload_length;
-    uint32_t poll_checksum;
-    size_t poll_payload_done;
-    bool poll_header_done;
-};
+static void spin_lock(atomic_bool *lock)
+{
+    while (atomic_exchange_explicit(lock, true, memory_order_acquire)) {
+        /* Contended sections are short except recv_lock, whose holder
+         * is pumping packets for every stream, including this one. */
+    }
+}
+
+static bool spin_try_lock(atomic_bool *lock)
+{
+    return !atomic_exchange_explicit(lock, true, memory_order_acquire);
+}
+
+static void spin_unlock(atomic_bool *lock)
+{
+    atomic_store_explicit(lock, false, memory_order_release);
+}
+
+static uint64_t now_ms(void)
+{
+    struct timespec ts;
+    if (timespec_get(&ts, TIME_UTC) == 0) {
+        return 0u;
+    }
+    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+
+static uint64_t deadline_from_now(uint32_t timeout_ms)
+{
+    return now_ms() + (uint64_t)timeout_ms;
+}
+
+/* Returns false when the deadline has passed. */
+static bool deadline_remaining(uint64_t deadline, uint32_t *out_remaining)
+{
+    uint64_t now = now_ms();
+    if (now >= deadline) {
+        *out_remaining = 0u;
+        return false;
+    }
+    *out_remaining = (uint32_t)(deadline - now);
+    return true;
+}
 
 static uint32_t alloc_stream_id(cadb_t *adb)
 {
@@ -53,12 +130,13 @@ static uint32_t alloc_stream_id(cadb_t *adb)
     return id;
 }
 
+/* Caller holds adb->lock. */
 static void remember_closed_stream(cadb_t *adb, uint32_t local_id,
                                    uint32_t remote_id)
 {
     size_t idx;
 
-    if (adb == NULL || local_id == 0u || remote_id == 0u) {
+    if (local_id == 0u || remote_id == 0u) {
         return;
     }
     idx = adb->closed_next++ % CADB_CLOSED_STREAM_CACHE;
@@ -66,16 +144,14 @@ static void remember_closed_stream(cadb_t *adb, uint32_t local_id,
     adb->closed_remote[idx] = remote_id;
 }
 
-static bool is_stale_close(const cadb_t *adb, const cadb_packet_t *packet)
+/* Caller holds adb->lock. */
+static bool is_stale_close(const cadb_t *adb, uint32_t arg0, uint32_t arg1)
 {
     size_t i;
 
-    if (adb == NULL || packet == NULL || packet->command != CADB_CMD_CLSE) {
-        return false;
-    }
     for (i = 0; i < CADB_CLOSED_STREAM_CACHE; ++i) {
-        if (adb->closed_remote[i] == packet->arg0 &&
-            adb->closed_local[i] == packet->arg1) {
+        if (adb->closed_remote[i] == arg0 &&
+            adb->closed_local[i] == arg1) {
             return true;
         }
     }
@@ -95,12 +171,14 @@ static cadb_err_t send_packet(cadb_t *adb, uint32_t cmd, uint32_t arg0,
     if (err != CADB_OK) {
         return err;
     }
+    spin_lock(&adb->send_lock);
     err = cadb_net_send_all(adb->config.net, adb->config.socket_handle, header,
                             sizeof(header), timeout_ms, cancel);
     if (err == CADB_OK && length > 0u) {
         err = cadb_net_send_all(adb->config.net, adb->config.socket_handle,
                                 payload, length, timeout_ms, cancel);
     }
+    spin_unlock(&adb->send_lock);
     return err;
 }
 
@@ -140,6 +218,344 @@ static cadb_err_t recv_packet(cadb_t *adb, uint8_t *payload_buf, size_t cap,
                                  out_packet->payload_length);
 }
 
+static void free_queue(cadb_stream_t *stream)
+{
+    cadb_inbound_t *node = stream->queue_head;
+    while (node != NULL) {
+        cadb_inbound_t *next = node->next;
+        free(node);
+        node = next;
+    }
+    stream->queue_head = NULL;
+    stream->queue_tail = NULL;
+    stream->queue_count = 0u;
+}
+
+/* Caller holds adb->lock. */
+static cadb_stream_t *find_stream(cadb_t *adb, uint32_t local_id)
+{
+    cadb_stream_t *stream;
+    for (stream = adb->streams; stream != NULL; stream = stream->next) {
+        if (stream->local_id == local_id) {
+            return stream;
+        }
+    }
+    return NULL;
+}
+
+/* Caller holds adb->lock. */
+static void unlink_stream(cadb_t *adb, cadb_stream_t *stream)
+{
+    cadb_stream_t **link = &adb->streams;
+    while (*link != NULL) {
+        if (*link == stream) {
+            *link = stream->next;
+            stream->next = NULL;
+            if (adb->stream_count > 0u) {
+                adb->stream_count--;
+            }
+            return;
+        }
+        link = &(*link)->next;
+    }
+}
+
+/* Caller holds adb->lock. Records a sticky session error. */
+static cadb_err_t session_fail(cadb_t *adb, cadb_err_t err)
+{
+    if (adb->session_error == CADB_OK) {
+        adb->session_error = err;
+    }
+    return adb->session_error;
+}
+
+/**
+ * Dispatches one assembled packet to its stream queue.
+ * Returns CADB_OK, or a sticky session error. When the packet belongs
+ * to no live stream and protocol requires a CLSE reply, the reply ids
+ * are returned through out_reply_local/out_reply_remote (nonzero).
+ */
+static cadb_err_t dispatch_packet(cadb_t *adb, uint32_t command, uint32_t arg0,
+                                  uint32_t arg1, const uint8_t *payload,
+                                  uint32_t length, uint32_t *out_reply_local,
+                                  uint32_t *out_reply_remote)
+{
+    cadb_stream_t *stream;
+    cadb_inbound_t *node;
+    cadb_err_t err = CADB_OK;
+
+    *out_reply_local = 0u;
+    *out_reply_remote = 0u;
+
+    spin_lock(&adb->lock);
+    if (command == CADB_CMD_CLSE && is_stale_close(adb, arg0, arg1)) {
+        spin_unlock(&adb->lock);
+        return CADB_OK;
+    }
+    if (command == CADB_CMD_OPEN) {
+        /* Peer-initiated streams are not supported; refuse them. */
+        *out_reply_local = 0u;
+        *out_reply_remote = arg0;
+        spin_unlock(&adb->lock);
+        return CADB_OK;
+    }
+    if (command != CADB_CMD_OKAY && command != CADB_CMD_WRTE &&
+        command != CADB_CMD_CLSE) {
+        err = session_fail(adb, CADB_ERR_PROTOCOL);
+        spin_unlock(&adb->lock);
+        return err;
+    }
+
+    stream = find_stream(adb, arg1);
+    if (stream == NULL) {
+        if (command == CADB_CMD_WRTE) {
+            *out_reply_local = arg1;
+            *out_reply_remote = arg0;
+        }
+        spin_unlock(&adb->lock);
+        return CADB_OK;
+    }
+    if (stream->remote_id != 0u && arg0 != stream->remote_id &&
+        !(command == CADB_CMD_CLSE && arg0 == 0u)) {
+        err = session_fail(adb, CADB_ERR_PROTOCOL);
+        spin_unlock(&adb->lock);
+        return err;
+    }
+    if (stream->remote_id == 0u && arg0 != 0u) {
+        stream->remote_id = arg0;
+    }
+
+    if (command == CADB_CMD_OKAY &&
+        stream->open_state == CADB_OPEN_PENDING) {
+        stream->open_state = CADB_OPEN_READY;
+        spin_unlock(&adb->lock);
+        return CADB_OK;
+    }
+    if (command == CADB_CMD_CLSE &&
+        stream->open_state == CADB_OPEN_PENDING) {
+        stream->open_state = CADB_OPEN_REJECTED;
+        stream->remote_closed = true;
+        spin_unlock(&adb->lock);
+        return CADB_OK;
+    }
+    if (command == CADB_CMD_CLSE) {
+        stream->remote_closed = true;
+    }
+    if (stream->queue_count >= CADB_STREAM_QUEUE_MAX) {
+        err = session_fail(adb, CADB_ERR_PROTOCOL);
+        spin_unlock(&adb->lock);
+        return err;
+    }
+
+    node = malloc(sizeof(*node) + (length > 0u ? length : 1u));
+    if (node == NULL) {
+        err = session_fail(adb, CADB_ERR_NO_MEMORY);
+        spin_unlock(&adb->lock);
+        return err;
+    }
+    node->next = NULL;
+    node->command = command;
+    node->length = length;
+    node->offset = 0u;
+    node->ack_sent = false;
+    if (length > 0u) {
+        memcpy(node->payload, payload, length);
+    }
+    if (stream->queue_tail != NULL) {
+        stream->queue_tail->next = node;
+    } else {
+        stream->queue_head = node;
+    }
+    stream->queue_tail = node;
+    stream->queue_count++;
+    spin_unlock(&adb->lock);
+    return CADB_OK;
+}
+
+/**
+ * Receives and dispatches at most one packet. Returns CADB_ERR_BUSY
+ * when another thread is already pumping (it dispatches packets for
+ * every stream, so callers just re-check their own queue),
+ * CADB_ERR_TIMEOUT when no packet completed within timeout_ms
+ * (partial packet state is preserved for the next pump), or a sticky
+ * session error.
+ */
+static cadb_err_t pump_one(cadb_t *adb, uint32_t timeout_ms,
+                           const cadb_cancel_t *cancel)
+{
+    uint64_t deadline = deadline_from_now(timeout_ms);
+    uint32_t reply_local = 0u;
+    uint32_t reply_remote = 0u;
+    cadb_err_t err = CADB_OK;
+
+    if (!spin_try_lock(&adb->recv_lock)) {
+        return CADB_ERR_BUSY;
+    }
+
+    if (adb->rx_payload == NULL) {
+        adb->rx_payload = malloc(adb->config.max_payload);
+        if (adb->rx_payload == NULL) {
+            spin_lock(&adb->lock);
+            err = session_fail(adb, CADB_ERR_NO_MEMORY);
+            spin_unlock(&adb->lock);
+            spin_unlock(&adb->recv_lock);
+            return err;
+        }
+    }
+
+    while (err == CADB_OK) {
+        uint32_t remaining = 0u;
+        size_t got = 0u;
+
+        if (!deadline_remaining(deadline, &remaining)) {
+            err = CADB_ERR_TIMEOUT;
+            break;
+        }
+        if (!adb->rx_header_done) {
+            err = cadb_net_receive_some(
+                adb->config.net, adb->config.socket_handle,
+                adb->rx_header + adb->rx_header_len,
+                CADB_HEADER_SIZE - adb->rx_header_len, remaining, cancel,
+                &got);
+            if (err != CADB_OK) {
+                break;
+            }
+            if (got == 0u) {
+                err = CADB_ERR_IO;
+                break;
+            }
+            adb->rx_header_len += got;
+            if (adb->rx_header_len < CADB_HEADER_SIZE) {
+                continue;
+            }
+            {
+                cadb_packet_t packet;
+                err = cadb_decode_header(adb->rx_header, &packet);
+                if (err != CADB_OK) {
+                    err = CADB_ERR_PROTOCOL;
+                    break;
+                }
+                if (packet.payload_length > adb->max_payload) {
+                    err = CADB_ERR_PROTOCOL;
+                    break;
+                }
+                adb->rx_command = packet.command;
+                adb->rx_arg0 = packet.arg0;
+                adb->rx_arg1 = packet.arg1;
+                adb->rx_payload_length = packet.payload_length;
+                adb->rx_checksum = packet.checksum;
+                adb->rx_payload_done = 0u;
+                adb->rx_header_done = true;
+            }
+        }
+        if (adb->rx_payload_done < adb->rx_payload_length) {
+            if (!deadline_remaining(deadline, &remaining)) {
+                err = CADB_ERR_TIMEOUT;
+                break;
+            }
+            err = cadb_net_receive_some(
+                adb->config.net, adb->config.socket_handle,
+                adb->rx_payload + adb->rx_payload_done,
+                adb->rx_payload_length - adb->rx_payload_done, remaining,
+                cancel, &got);
+            if (err != CADB_OK) {
+                break;
+            }
+            if (got == 0u) {
+                err = CADB_ERR_IO;
+                break;
+            }
+            adb->rx_payload_done += got;
+            continue;
+        }
+        break;
+    }
+
+    if (err == CADB_OK) {
+        cadb_packet_t packet = {adb->rx_command, adb->rx_arg0, adb->rx_arg1,
+                                adb->rx_payload, adb->rx_payload_length,
+                                adb->rx_checksum};
+        err = cadb_validate_payload(&packet, adb->rx_payload,
+                                    adb->rx_payload_length);
+        if (err != CADB_OK) {
+            err = CADB_ERR_PROTOCOL;
+        } else {
+            err = dispatch_packet(adb, adb->rx_command, adb->rx_arg0,
+                                  adb->rx_arg1, adb->rx_payload,
+                                  adb->rx_payload_length, &reply_local,
+                                  &reply_remote);
+        }
+        adb->rx_header_len = 0u;
+        adb->rx_header_done = false;
+        adb->rx_payload_done = 0u;
+        adb->rx_payload_length = 0u;
+    }
+
+    if (err != CADB_OK && err != CADB_ERR_TIMEOUT &&
+        err != CADB_ERR_CANCELLED) {
+        bool at_boundary = adb->rx_header_len == 0u && !adb->rx_header_done;
+        if (!(err == CADB_ERR_IO && at_boundary)) {
+            /* Mid-packet or protocol failures desynchronize the
+             * session; an I/O error at a packet boundary does not. */
+            spin_lock(&adb->lock);
+            err = session_fail(adb, err);
+            spin_unlock(&adb->lock);
+        }
+        adb->rx_header_len = 0u;
+        adb->rx_header_done = false;
+        adb->rx_payload_done = 0u;
+        adb->rx_payload_length = 0u;
+    }
+    spin_unlock(&adb->recv_lock);
+
+    if (err == CADB_OK && reply_remote != 0u) {
+        (void)send_packet(adb, CADB_CMD_CLSE, reply_local, reply_remote,
+                          NULL, 0u, adb->config.timeout_ms, NULL);
+    }
+    return err;
+}
+
+/**
+ * Pumps until the caller's condition check (done under adb->lock by
+ * the caller between pumps) can succeed, the deadline passes, or an
+ * error occurs. Callers loop: check condition, then wait_step().
+ * Returns CADB_OK when a packet was dispatched or another thread is
+ * pumping, CADB_ERR_TIMEOUT at the deadline, or a session error.
+ */
+static cadb_err_t wait_step(cadb_t *adb, uint64_t deadline,
+                            const cadb_cancel_t *cancel)
+{
+    uint32_t remaining = 0u;
+    cadb_err_t err;
+
+    if (cadb_cancel_is_triggered(cancel)) {
+        return CADB_ERR_CANCELLED;
+    }
+    if (!deadline_remaining(deadline, &remaining)) {
+        return CADB_ERR_TIMEOUT;
+    }
+    err = pump_one(adb, remaining, cancel);
+    if (err == CADB_ERR_BUSY) {
+        return CADB_OK;
+    }
+    /* The transport contract is that CADB_ERR_TIMEOUT means it waited
+     * the full interval without consuming bytes, so it ends the wait
+     * even if the local clock disagrees slightly. */
+    (void)remaining;
+    return err;
+}
+
+static bool stream_claim(cadb_stream_t *stream)
+{
+    return !atomic_exchange_explicit(&stream->in_use, true,
+                                     memory_order_acquire);
+}
+
+static void stream_release(cadb_stream_t *stream)
+{
+    atomic_store_explicit(&stream->in_use, false, memory_order_release);
+}
+
 cadb_err_t cadb_create(const cadb_config_t *config, cadb_t **out_adb)
 {
     cadb_t *adb;
@@ -168,6 +584,10 @@ cadb_err_t cadb_create(const cadb_config_t *config, cadb_t **out_adb)
     }
     adb->max_payload = adb->config.max_payload;
     adb->next_stream_id = 1u;
+    atomic_init(&adb->connect_started, false);
+    atomic_init(&adb->lock, false);
+    atomic_init(&adb->send_lock, false);
+    atomic_init(&adb->recv_lock, false);
 
     *out_adb = adb;
     return CADB_OK;
@@ -175,6 +595,21 @@ cadb_err_t cadb_create(const cadb_config_t *config, cadb_t **out_adb)
 
 void cadb_destroy(cadb_t *adb)
 {
+    cadb_stream_t *stream;
+
+    if (adb == NULL) {
+        return;
+    }
+    /* Streams should be closed first; free any leftovers so a missed
+     * close does not leak. No operation may be in flight. */
+    stream = adb->streams;
+    while (stream != NULL) {
+        cadb_stream_t *next = stream->next;
+        free_queue(stream);
+        free(stream);
+        stream = next;
+    }
+    free(adb->rx_payload);
     free(adb);
 }
 
@@ -192,11 +627,12 @@ cadb_err_t cadb_connect(cadb_t *adb, const cadb_cancel_t *cancel)
     if (adb == NULL) {
         return CADB_ERR_INVALID_ARGUMENT;
     }
-    if (adb->connect_started) {
-        return CADB_ERR_BUSY;
-    }
     if (cadb_cancel_is_triggered(cancel)) {
         return CADB_ERR_CANCELLED;
+    }
+    if (atomic_exchange_explicit(&adb->connect_started, true,
+                                 memory_order_acquire)) {
+        return CADB_ERR_BUSY;
     }
 
     connect_timeout = adb->config.auth_timeout_ms != 0u
@@ -215,7 +651,6 @@ cadb_err_t cadb_connect(cadb_t *adb, const cadb_cancel_t *cancel)
         return CADB_ERR_NO_MEMORY;
     }
 
-    adb->connect_started = true;
     err = send_packet(adb, CADB_CMD_CNXN, adb->config.protocol_version,
                       adb->max_payload, (const uint8_t *)banner,
                       (uint32_t)banner_len, connect_timeout, cancel);
@@ -254,6 +689,7 @@ cadb_err_t cadb_connect(cadb_t *adb, const cadb_cancel_t *cancel)
                 err = CADB_ERR_PROTOCOL;
                 break;
             }
+            spin_lock(&adb->lock);
             if (packet.arg1 < adb->max_payload) {
                 adb->max_payload = packet.arg1;
             }
@@ -268,6 +704,7 @@ cadb_err_t cadb_connect(cadb_t *adb, const cadb_cancel_t *cancel)
                 adb->peer_banner[0] = '\0';
             }
             adb->connected = true;
+            spin_unlock(&adb->lock);
             break;
         }
 
@@ -330,12 +767,26 @@ cadb_err_t cadb_connect(cadb_t *adb, const cadb_cancel_t *cancel)
 
 bool cadb_is_connected(const cadb_t *adb)
 {
-    return adb != NULL && adb->connected;
+    bool connected;
+    if (adb == NULL) {
+        return false;
+    }
+    spin_lock((atomic_bool *)&adb->lock);
+    connected = adb->connected;
+    spin_unlock((atomic_bool *)&adb->lock);
+    return connected;
 }
 
 uint32_t cadb_get_max_payload(const cadb_t *adb)
 {
-    return adb != NULL ? adb->max_payload : 0u;
+    uint32_t max_payload;
+    if (adb == NULL) {
+        return 0u;
+    }
+    spin_lock((atomic_bool *)&adb->lock);
+    max_payload = adb->max_payload;
+    spin_unlock((atomic_bool *)&adb->lock);
+    return max_payload;
 }
 
 const char *cadb_get_peer_banner(const cadb_t *adb)
@@ -348,74 +799,134 @@ cadb_err_t cadb_open_stream(cadb_t *adb, const char *service,
                             cadb_stream_t **out_stream)
 {
     cadb_stream_t *stream;
-    uint8_t *scratch;
-    cadb_packet_t packet;
     size_t service_len;
+    uint64_t deadline;
     cadb_err_t err;
 
-    if (adb == NULL || service == NULL || out_stream == NULL ||
-        !adb->connected) {
+    if (adb == NULL || service == NULL || out_stream == NULL) {
         return CADB_ERR_INVALID_ARGUMENT;
     }
     *out_stream = NULL;
-    if (adb->stream_open) {
-        return CADB_ERR_BUSY;
-    }
-
     service_len = strlen(service) + 1u;
-    if (service_len > adb->max_payload) {
-        return CADB_ERR_INVALID_ARGUMENT;
-    }
 
     stream = calloc(1, sizeof(*stream));
     if (stream == NULL) {
         return CADB_ERR_NO_MEMORY;
     }
     stream->adb = adb;
-    stream->local_id = alloc_stream_id(adb);
+    stream->open_state = CADB_OPEN_PENDING;
+    atomic_init(&stream->in_use, false);
 
-    scratch = malloc(adb->max_payload);
-    if (scratch == NULL) {
+    spin_lock(&adb->lock);
+    if (!adb->connected) {
+        spin_unlock(&adb->lock);
         free(stream);
-        return CADB_ERR_NO_MEMORY;
+        return CADB_ERR_INVALID_ARGUMENT;
     }
+    if (service_len > adb->max_payload) {
+        spin_unlock(&adb->lock);
+        free(stream);
+        return CADB_ERR_INVALID_ARGUMENT;
+    }
+    if (adb->session_error != CADB_OK) {
+        err = adb->session_error;
+        spin_unlock(&adb->lock);
+        free(stream);
+        return err;
+    }
+    if (adb->stream_count >= CADB_MAX_STREAMS) {
+        spin_unlock(&adb->lock);
+        free(stream);
+        return CADB_ERR_BUSY;
+    }
+    stream->local_id = alloc_stream_id(adb);
+    stream->next = adb->streams;
+    adb->streams = stream;
+    adb->stream_count++;
+    spin_unlock(&adb->lock);
 
     err = send_packet(adb, CADB_CMD_OPEN, stream->local_id, 0u,
                       (const uint8_t *)service, (uint32_t)service_len,
                       adb->config.timeout_ms, cancel);
-    if (err != CADB_OK) {
-        free(scratch);
-        free(stream);
-        return err;
+    if (err == CADB_OK) {
+        bool timeout_rechecked = false;
+        deadline = deadline_from_now(adb->config.timeout_ms);
+        for (;;) {
+            spin_lock(&adb->lock);
+            if (stream->open_state == CADB_OPEN_READY) {
+                spin_unlock(&adb->lock);
+                *out_stream = stream;
+                return CADB_OK;
+            }
+            if (stream->open_state == CADB_OPEN_REJECTED) {
+                err = CADB_ERR_PROTOCOL;
+                spin_unlock(&adb->lock);
+                break;
+            }
+            if (adb->session_error != CADB_OK) {
+                err = adb->session_error;
+                spin_unlock(&adb->lock);
+                break;
+            }
+            spin_unlock(&adb->lock);
+            err = wait_step(adb, deadline, cancel);
+            if (err == CADB_ERR_TIMEOUT && !timeout_rechecked) {
+                timeout_rechecked = true;
+                err = CADB_OK;
+                continue;
+            }
+            if (err != CADB_OK) {
+                break;
+            }
+        }
     }
 
-    do {
-        err = recv_packet(adb, scratch, adb->max_payload,
-                          adb->config.timeout_ms, &packet, cancel);
-        if (err != CADB_OK) {
-            free(scratch);
-            free(stream);
-            return err;
+    /* Failure: unregister so a late OKAY/WRTE is treated as unknown
+     * (WRTE gets a CLSE reply from the dispatcher). */
+    spin_lock(&adb->lock);
+    unlink_stream(adb, stream);
+    remember_closed_stream(adb, stream->local_id, stream->remote_id);
+    spin_unlock(&adb->lock);
+    free_queue(stream);
+    free(stream);
+    return err;
+}
+
+/* Caller holds adb->lock. Removes and frees the first queued OKAY, or
+ * reports a CLSE queued before any OKAY. */
+static cadb_err_t consume_write_ack(cadb_stream_t *stream, bool *out_done)
+{
+    cadb_inbound_t **link = &stream->queue_head;
+    cadb_inbound_t *prev = NULL;
+    *out_done = false;
+    while (*link != NULL) {
+        cadb_inbound_t *node = *link;
+        if (node->command == CADB_CMD_OKAY) {
+            *link = node->next;
+            if (stream->queue_tail == node) {
+                stream->queue_tail = prev;
+            }
+            stream->queue_count--;
+            free(node);
+            *out_done = true;
+            return CADB_OK;
         }
-    } while (is_stale_close(adb, &packet));
-
-    free(scratch);
-
-    if (packet.command != CADB_CMD_OKAY || packet.arg1 != stream->local_id) {
-        free(stream);
+        if (node->command == CADB_CMD_CLSE) {
+            return CADB_ERR_PROTOCOL;
+        }
+        prev = node;
+        link = &node->next;
+    }
+    if (stream->remote_closed) {
         return CADB_ERR_PROTOCOL;
     }
-
-    stream->remote_id = packet.arg0;
-    adb->stream_open = true;
-    *out_stream = stream;
     return CADB_OK;
 }
 
 cadb_err_t cadb_stream_write(cadb_stream_t *stream, const uint8_t *data,
                              size_t length, const cadb_cancel_t *cancel)
 {
-    uint8_t *ack_buf;
+    cadb_t *adb;
     size_t chunk_limit;
     cadb_err_t err = CADB_OK;
 
@@ -425,46 +936,61 @@ cadb_err_t cadb_stream_write(cadb_stream_t *stream, const uint8_t *data,
     if (length == 0u) {
         return CADB_OK;
     }
-
-    chunk_limit = stream->adb->max_payload;
-    ack_buf = malloc(chunk_limit);
-    if (ack_buf == NULL) {
-        return CADB_ERR_NO_MEMORY;
+    if (!stream_claim(stream)) {
+        return CADB_ERR_BUSY;
     }
+    adb = stream->adb;
+    spin_lock(&adb->lock);
+    chunk_limit = adb->max_payload;
+    spin_unlock(&adb->lock);
 
     while (length > 0u) {
         uint32_t part =
             (uint32_t)(length > chunk_limit ? chunk_limit : length);
-        cadb_packet_t packet;
+        uint64_t deadline;
 
-        err = send_packet(stream->adb, CADB_CMD_WRTE, stream->local_id,
+        err = send_packet(adb, CADB_CMD_WRTE, stream->local_id,
                           stream->remote_id, data, part,
-                          stream->adb->config.timeout_ms, cancel);
+                          adb->config.timeout_ms, cancel);
         if (err != CADB_OK) {
             break;
         }
-
-        do {
-            err = recv_packet(stream->adb, ack_buf, chunk_limit,
-                              stream->adb->config.timeout_ms, &packet, cancel);
-            if (err != CADB_OK) {
-                goto cleanup;
+        deadline = deadline_from_now(adb->config.timeout_ms);
+        {
+            bool timeout_rechecked = false;
+        for (;;) {
+            bool done = false;
+            spin_lock(&adb->lock);
+            err = consume_write_ack(stream, &done);
+            if (err == CADB_OK && !done &&
+                adb->session_error != CADB_OK) {
+                err = adb->session_error;
             }
-        } while (is_stale_close(stream->adb, &packet));
-
-        if (packet.command != CADB_CMD_OKAY ||
-            packet.arg0 != stream->remote_id ||
-            packet.arg1 != stream->local_id) {
-            err = CADB_ERR_PROTOCOL;
+            spin_unlock(&adb->lock);
+            if (err != CADB_OK || done) {
+                break;
+            }
+            err = wait_step(adb, deadline, cancel);
+            if (err == CADB_ERR_TIMEOUT && !timeout_rechecked) {
+                /* Another thread may have dispatched our packet after
+                 * the queue check above; recheck once before failing. */
+                timeout_rechecked = true;
+                err = CADB_OK;
+                continue;
+            }
+            if (err != CADB_OK) {
+                break;
+            }
+        }
+        }
+        if (err != CADB_OK) {
             break;
         }
-
         data += part;
         length -= part;
     }
 
-cleanup:
-    free(ack_buf);
+    stream_release(stream);
     return err;
 }
 
@@ -472,134 +998,192 @@ cadb_err_t cadb_stream_read(cadb_stream_t *stream, uint8_t *buffer,
                             size_t capacity, size_t *out_read,
                             const cadb_cancel_t *cancel)
 {
-    cadb_packet_t packet;
-    cadb_err_t err;
+    cadb_t *adb;
+    uint64_t deadline;
+    cadb_err_t err = CADB_OK;
 
-    if (stream == NULL || stream->closed ||
-        (buffer == NULL && capacity > 0u) || out_read == NULL) {
+    if (stream == NULL || (buffer == NULL && capacity > 0u) ||
+        out_read == NULL) {
         return CADB_ERR_INVALID_ARGUMENT;
     }
     *out_read = 0;
     if (capacity == 0u) {
         return CADB_OK;
     }
-
-    if (stream->read_off < stream->read_len) {
-        size_t avail = stream->read_len - stream->read_off;
-        size_t copy = avail < capacity ? avail : capacity;
-        if (copy > 0u) {
-            memcpy(buffer, stream->read_buf + stream->read_off, copy);
-            stream->read_off += copy;
-        }
-        *out_read = copy;
-        return CADB_OK;
+    if (stream->closed && !stream->eof) {
+        return CADB_ERR_INVALID_ARGUMENT;
     }
-
-    if (stream->read_buf == NULL) {
-        stream->read_cap = stream->adb->max_payload;
-        stream->read_buf = malloc(stream->read_cap);
-        if (stream->read_buf == NULL) {
-            stream->read_cap = 0;
-            return CADB_ERR_NO_MEMORY;
-        }
+    if (!stream_claim(stream)) {
+        return CADB_ERR_BUSY;
     }
+    adb = stream->adb;
+    deadline = deadline_from_now(adb->config.timeout_ms);
 
+    {
+        bool timeout_rechecked = false;
     for (;;) {
-        do {
-            err = recv_packet(stream->adb, stream->read_buf, stream->read_cap,
-                              stream->adb->config.timeout_ms, &packet, cancel);
-            if (err != CADB_OK) {
-                return err;
+        bool send_ack = false;
+        uint32_t ack_local = stream->local_id;
+        uint32_t ack_remote = stream->remote_id;
+
+        spin_lock(&adb->lock);
+        /* Drop queued OKAYs: they belong to writes, not reads. A write
+         * waiting on this same stream cannot run concurrently (in_use),
+         * so no waiter loses its acknowledgement here. */
+        while (stream->queue_head != NULL &&
+               stream->queue_head->command == CADB_CMD_OKAY) {
+            cadb_inbound_t *node = stream->queue_head;
+            stream->queue_head = node->next;
+            if (stream->queue_tail == node) {
+                stream->queue_tail = NULL;
             }
-        } while (is_stale_close(stream->adb, &packet));
-
-        if (packet.command == CADB_CMD_CLSE &&
-            packet.arg0 == stream->remote_id &&
-            packet.arg1 == stream->local_id) {
-            remember_closed_stream(stream->adb, stream->local_id,
-                                   stream->remote_id);
-            stream->closed = true;
-            return CADB_OK;
+            stream->queue_count--;
+            free(node);
         }
-
-        if (packet.command != CADB_CMD_WRTE ||
-            packet.arg0 != stream->remote_id ||
-            packet.arg1 != stream->local_id) {
-            return CADB_ERR_PROTOCOL;
+        if (stream->queue_head != NULL) {
+            cadb_inbound_t *node = stream->queue_head;
+            if (node->command == CADB_CMD_CLSE) {
+                stream->queue_head = node->next;
+                if (stream->queue_tail == node) {
+                    stream->queue_tail = NULL;
+                }
+                stream->queue_count--;
+                free(node);
+                remember_closed_stream(adb, stream->local_id,
+                                       stream->remote_id);
+                stream->eof = true;
+                spin_unlock(&adb->lock);
+                break;
+            }
+            /* WRTE */
+            {
+                size_t avail = (size_t)node->length - node->offset;
+                size_t copy = avail < capacity ? avail : capacity;
+                if (copy > 0u) {
+                    memcpy(buffer, node->payload + node->offset, copy);
+                    node->offset += copy;
+                }
+                *out_read = copy;
+                if (!node->ack_sent) {
+                    node->ack_sent = true;
+                    send_ack = true;
+                }
+                if (node->offset >= (size_t)node->length) {
+                    stream->queue_head = node->next;
+                    if (stream->queue_tail == node) {
+                        stream->queue_tail = NULL;
+                    }
+                    stream->queue_count--;
+                    free(node);
+                }
+                spin_unlock(&adb->lock);
+                if (send_ack) {
+                    err = send_packet(adb, CADB_CMD_OKAY, ack_local,
+                                      ack_remote, NULL, 0u,
+                                      adb->config.timeout_ms, cancel);
+                    if (err != CADB_OK) {
+                        *out_read = 0;
+                    }
+                }
+                break;
+            }
         }
+        if (stream->eof) {
+            spin_unlock(&adb->lock);
+            break;
+        }
+        if (adb->session_error != CADB_OK) {
+            err = adb->session_error;
+            spin_unlock(&adb->lock);
+            break;
+        }
+        spin_unlock(&adb->lock);
 
-        err = send_packet(stream->adb, CADB_CMD_OKAY, stream->local_id,
-                          stream->remote_id, NULL, 0u,
-                          stream->adb->config.timeout_ms, cancel);
+        err = wait_step(adb, deadline, cancel);
+        if (err == CADB_ERR_TIMEOUT && !timeout_rechecked) {
+            timeout_rechecked = true;
+            err = CADB_OK;
+            continue;
+        }
         if (err != CADB_OK) {
-            return err;
-        }
-
-        if (packet.payload_length > 0u) {
             break;
         }
     }
-
-    stream->read_len = packet.payload_length;
-    stream->read_off = 0;
-
-    if (stream->read_len > 0u && capacity > 0u) {
-        size_t copy = stream->read_len < capacity ? stream->read_len : capacity;
-        memcpy(buffer, stream->read_buf, copy);
-        stream->read_off = copy;
-        *out_read = copy;
     }
 
-    return CADB_OK;
+    stream_release(stream);
+    return err;
 }
 
 void cadb_stream_close(cadb_stream_t *stream)
 {
+    cadb_t *adb;
+    bool send_close;
+
     if (stream == NULL) {
         return;
     }
-    if (!stream->closed) {
-        (void)send_packet(stream->adb, CADB_CMD_CLSE, stream->local_id,
-                          stream->remote_id, NULL, 0u,
-                          stream->adb->config.timeout_ms, NULL);
-        remember_closed_stream(stream->adb, stream->local_id,
-                               stream->remote_id);
-        stream->closed = true;
+    adb = stream->adb;
+    /* No operation may be in flight on this stream; wait for a
+     * finishing one rather than freeing under it. */
+    while (!stream_claim(stream)) {
     }
-    stream->adb->stream_open = false;
-    free(stream->read_buf);
+    spin_lock(&adb->lock);
+    unlink_stream(adb, stream);
+    remember_closed_stream(adb, stream->local_id, stream->remote_id);
+    send_close = !stream->closed && !stream->remote_closed &&
+                 stream->remote_id != 0u;
+    stream->closed = true;
+    spin_unlock(&adb->lock);
+    if (send_close) {
+        (void)send_packet(adb, CADB_CMD_CLSE, stream->local_id,
+                          stream->remote_id, NULL, 0u,
+                          adb->config.timeout_ms, NULL);
+    }
+    free_queue(stream);
     free(stream);
 }
 
-
 uint32_t cadb_stream_max_payload(const cadb_stream_t *stream)
 {
-    return stream != NULL ? stream->adb->max_payload : 0u;
+    return stream != NULL ? cadb_get_max_payload(stream->adb) : 0u;
 }
 
 cadb_err_t cadb_stream_write_packet(cadb_stream_t *stream,
                                     const uint8_t *data, size_t length,
                                     const cadb_cancel_t *cancel)
 {
+    cadb_err_t err;
     if (stream == NULL || stream->closed ||
         (data == NULL && length > 0u) ||
-        length > stream->adb->max_payload) {
+        length > cadb_get_max_payload(stream->adb)) {
         return CADB_ERR_INVALID_ARGUMENT;
     }
-    return send_packet(stream->adb, CADB_CMD_WRTE, stream->local_id,
-                       stream->remote_id, data, (uint32_t)length,
-                       stream->adb->config.timeout_ms, cancel);
+    if (!stream_claim(stream)) {
+        return CADB_ERR_BUSY;
+    }
+    err = send_packet(stream->adb, CADB_CMD_WRTE, stream->local_id,
+                      stream->remote_id, data, (uint32_t)length,
+                      stream->adb->config.timeout_ms, cancel);
+    stream_release(stream);
+    return err;
 }
 
 cadb_err_t cadb_stream_send_okay(cadb_stream_t *stream,
                                  const cadb_cancel_t *cancel)
 {
+    cadb_err_t err;
     if (stream == NULL || stream->closed) {
         return CADB_ERR_INVALID_ARGUMENT;
     }
-    return send_packet(stream->adb, CADB_CMD_OKAY, stream->local_id,
-                       stream->remote_id, NULL, 0u,
-                       stream->adb->config.timeout_ms, cancel);
+    if (!stream_claim(stream)) {
+        return CADB_ERR_BUSY;
+    }
+    err = send_packet(stream->adb, CADB_CMD_OKAY, stream->local_id,
+                      stream->remote_id, NULL, 0u,
+                      stream->adb->config.timeout_ms, cancel);
+    stream_release(stream);
+    return err;
 }
 
 cadb_err_t cadb_stream_poll_packet(cadb_stream_t *stream, uint32_t timeout_ms,
@@ -608,6 +1192,8 @@ cadb_err_t cadb_stream_poll_packet(cadb_stream_t *stream, uint32_t timeout_ms,
                                    size_t capacity, size_t *out_length)
 {
     cadb_t *adb;
+    uint64_t deadline;
+    cadb_err_t err = CADB_OK;
 
     if (stream == NULL || out_command == NULL || out_length == NULL ||
         (buffer == NULL && capacity > 0u)) {
@@ -615,112 +1201,71 @@ cadb_err_t cadb_stream_poll_packet(cadb_stream_t *stream, uint32_t timeout_ms,
     }
     *out_command = 0u;
     *out_length = 0;
-    if (stream->closed) {
+    adb = stream->adb;
+    if (capacity < cadb_get_max_payload(adb)) {
+        return CADB_ERR_INVALID_ARGUMENT;
+    }
+    if (stream->eof) {
         *out_command = CADB_CMD_CLSE;
         return CADB_OK;
     }
-    adb = stream->adb;
-    if (capacity < adb->max_payload) {
+    if (stream->closed) {
         return CADB_ERR_INVALID_ARGUMENT;
     }
+    if (!stream_claim(stream)) {
+        return CADB_ERR_BUSY;
+    }
+    if (timeout_ms == 0u) {
+        timeout_ms = adb->config.timeout_ms;
+    }
+    deadline = deadline_from_now(timeout_ms);
 
+    {
+        bool timeout_rechecked = false;
     for (;;) {
-        cadb_err_t err;
-
-        if (!stream->poll_header_done) {
-            while (stream->poll_header_len < CADB_HEADER_SIZE) {
-                size_t got = 0;
-                err = cadb_net_receive_some(
-                    adb->config.net, adb->config.socket_handle,
-                    stream->poll_header + stream->poll_header_len,
-                    CADB_HEADER_SIZE - stream->poll_header_len, timeout_ms,
-                    cancel, &got);
-                if (err != CADB_OK) {
-                    return err;
-                }
-                if (got == 0u) {
-                    return CADB_ERR_IO;
-                }
-                stream->poll_header_len += got;
+        spin_lock(&adb->lock);
+        if (stream->queue_head != NULL) {
+            cadb_inbound_t *node = stream->queue_head;
+            stream->queue_head = node->next;
+            if (stream->queue_tail == node) {
+                stream->queue_tail = NULL;
             }
-            {
-                cadb_packet_t packet;
-                err = cadb_decode_header(stream->poll_header, &packet);
-                if (err != CADB_OK) {
-                    return err;
-                }
-                if (packet.payload_length > adb->max_payload) {
-                    return CADB_ERR_PROTOCOL;
-                }
-                stream->poll_command = packet.command;
-                stream->poll_arg0 = packet.arg0;
-                stream->poll_arg1 = packet.arg1;
-                stream->poll_payload_length = packet.payload_length;
-                stream->poll_checksum = packet.checksum;
-                stream->poll_payload_done = 0;
-                stream->poll_header_done = true;
+            stream->queue_count--;
+            *out_command = node->command;
+            *out_length = node->length;
+            if (node->length > 0u) {
+                memcpy(buffer, node->payload, node->length);
             }
-        }
-
-        while (stream->poll_payload_done < stream->poll_payload_length) {
-            size_t got = 0;
-            err = cadb_net_receive_some(
-                adb->config.net, adb->config.socket_handle,
-                buffer + stream->poll_payload_done,
-                stream->poll_payload_length - stream->poll_payload_done,
-                timeout_ms, cancel, &got);
-            if (err != CADB_OK) {
-                /* Partial payload stays in the caller buffer; the next
-                 * poll must pass the same buffer to resume. */
-                return err;
-            }
-            if (got == 0u) {
-                return CADB_ERR_IO;
-            }
-            stream->poll_payload_done += got;
-        }
-
-        {
-            cadb_packet_t packet = {stream->poll_command, stream->poll_arg0,
-                                    stream->poll_arg1, buffer,
-                                    stream->poll_payload_length,
-                                    stream->poll_checksum};
-            uint32_t command = stream->poll_command;
-            uint32_t arg0 = stream->poll_arg0;
-            uint32_t arg1 = stream->poll_arg1;
-            uint32_t length = stream->poll_payload_length;
-
-            stream->poll_header_len = 0;
-            stream->poll_header_done = false;
-            stream->poll_payload_done = 0;
-            stream->poll_payload_length = 0;
-
-            err = cadb_validate_payload(&packet, buffer, length);
-            if (err != CADB_OK) {
-                return err;
-            }
-            if (command == CADB_CMD_CLSE &&
-                is_stale_close(adb,
-                               &(cadb_packet_t){command, arg0, arg1, NULL,
-                                                0u, 0u})) {
-                continue;
-            }
-            if (arg0 != stream->remote_id || arg1 != stream->local_id) {
-                return CADB_ERR_PROTOCOL;
-            }
-            if (command == CADB_CMD_CLSE) {
+            if (node->command == CADB_CMD_CLSE) {
                 remember_closed_stream(adb, stream->local_id,
                                        stream->remote_id);
-                stream->closed = true;
-            } else if (command != CADB_CMD_WRTE &&
-                       command != CADB_CMD_OKAY) {
-                return CADB_ERR_PROTOCOL;
+                stream->eof = true;
             }
-            *out_command = command;
-            *out_length = length;
-            return CADB_OK;
+            free(node);
+            spin_unlock(&adb->lock);
+            break;
+        }
+        if (adb->session_error != CADB_OK) {
+            err = adb->session_error;
+            spin_unlock(&adb->lock);
+            break;
+        }
+        spin_unlock(&adb->lock);
+
+        err = wait_step(adb, deadline, cancel);
+        if (err == CADB_ERR_TIMEOUT && !timeout_rechecked) {
+            timeout_rechecked = true;
+            err = CADB_OK;
+            continue;
+        }
+        if (err != CADB_OK) {
+            break;
         }
     }
+    }
+
+    stream_release(stream);
+    return err;
 }
 
 cadb_err_t cadb_exec(cadb_t *adb, const char *service, uint8_t *response,

@@ -1,10 +1,11 @@
 prefix=@CMAKE_INSTALL_PREFIX@
 exec_prefix=${prefix}
-libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
-includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+libdir=@CADB_PC_LIBDIR@
+includedir=@CADB_PC_INCLUDEDIR@
 
-Name: @PROJECT_NAME@
+Name: cadb
 Description: @PROJECT_DESCRIPTION@
+URL: https://github.com/weenas/cadb
 Version: @PROJECT_VERSION@
-Libs: -L${libdir} -lcadb
-Cflags: -I${includedir}
+Libs: -L${libdir} -lcadb@CADB_PC_LIBS_PRIVATE@
+Cflags: -I${includedir}@CADB_PC_CFLAGS@

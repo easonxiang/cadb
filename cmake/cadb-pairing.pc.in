@@ -1,0 +1,12 @@
+prefix=@CMAKE_INSTALL_PREFIX@
+exec_prefix=${prefix}
+libdir=@CADB_PC_LIBDIR@
+includedir=@CADB_PC_INCLUDEDIR@
+
+Name: cadb-pairing
+Description: Optional wireless-debugging pairing protocol layer for libcadb
+URL: https://github.com/weenas/cadb
+Version: @PROJECT_VERSION@
+Requires: cadb = @PROJECT_VERSION@
+Libs: -L${libdir} -lcadb_pairing
+Cflags: -I${includedir}@CADB_PC_CFLAGS@

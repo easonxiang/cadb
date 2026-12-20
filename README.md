@@ -303,7 +303,20 @@ target_link_libraries(your_target PRIVATE cadb::cadb)
 
 Before 1.0, source and binary compatibility are not guaranteed. Downstream apps
 should pin an immutable release tag or full commit SHA and update deliberately;
-do not track the moving `main` branch.
+do not track the moving `main` branch. Versioning, ABI/SOVERSION rules, symbol
+surface, and deprecation policy are documented in
+[API and ABI stability](docs/api-stability.md).
+
+### Option 3: pkg-config
+
+Installed builds ship `cadb.pc` (and `cadb-pairing.pc` when the pairing module
+is built):
+
+```sh
+cc app.c $(pkg-config --cflags --libs cadb) -o app
+# Static build: also pull private link dependencies
+cc app.c $(pkg-config --static --cflags --libs cadb) -o app
+```
 
 Remote paths passed to SYNC push/pull/stat/list/remove and APK install must be
 absolute, contain only ASCII letters, digits, `/`, `_`, `-`, and `.`, and contain

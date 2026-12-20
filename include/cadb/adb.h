@@ -148,13 +148,25 @@ CADB_API uint32_t cadb_get_max_payload(const cadb_t *adb);
 CADB_API const char *cadb_get_peer_banner(const cadb_t *adb);
 
 /**
- * Opens a service stream. Only one stream may be active at a time on a
- * session: the session has no demultiplexer, so packets for a second stream
- * fail reads on the first, and a session must not be used concurrently from
- * multiple threads (share only the cancellation token across threads).
- * Close every stream before destroying its session.
+ * Opens a service stream. Up to 64 streams may be active at a time on
+ * one session; inbound packets are demultiplexed to per-stream queues,
+ * so operations on different streams may run concurrently from
+ * multiple threads (for example two cadb_exec() calls, or a shell
+ * stream beside a sync stream). Blocking operations pump the shared
+ * transport cooperatively -- there is no background reader thread --
+ * so a stream only makes progress while some operation on the session
+ * is blocked waiting, which is the usual case for concurrent callers.
+ *
+ * Limits: at most one operation may be in flight on a single stream
+ * (a concurrent second operation on the same stream returns
+ * CADB_ERR_BUSY), cadb_stream_close() must not race an operation on
+ * that stream, and opening a 65th stream returns CADB_ERR_BUSY.
+ * Per-stream inbound queues are bounded; a peer that overruns them
+ * fails the session with CADB_ERR_PROTOCOL. After a protocol error,
+ * or a write that times out or is cancelled mid-acknowledgement,
+ * discard the session. Close every stream before destroying its
+ * session.
  */
-/* A second open_stream before closing the first returns CADB_ERR_BUSY. */
 CADB_API cadb_err_t cadb_open_stream(cadb_t *adb, const char *service,
                                      const cadb_cancel_t *cancel,
                                      cadb_stream_t **out_stream);

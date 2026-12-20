@@ -581,7 +581,7 @@
 <p class="api-signature"><strong><code>cadb_err_t cadb_open_stream(cadb_t *adb, const char *service, const cadb_cancel_t *cancel, cadb_stream_t **out_stream)</code></strong></p>
 <dl class="api-details">
 <div><dt>Contract</dt><dd>Opens an ADB service such as <code>shell:...</code> or <code>sync:</code>. Close it before another stream or session destruction.</dd></div>
-<div><dt>Return / output</dt><dd><code>CADB_ERR_BUSY</code> when a stream is already active.</dd></div>
+<div><dt>Return / output</dt><dd><code>CADB_ERR_BUSY</code> when 64 streams are already active.</dd></div>
 </dl>
 </article>
 <article class="api-entry">
@@ -623,7 +623,7 @@
 <p class="api-signature"><strong><code>cadb_err_t cadb_open_tcp_stream(cadb_t *adb, uint16_t device_port, const cadb_cancel_t *cancel, cadb_stream_t **out_stream)</code></strong></p>
 <p class="api-signature"><strong><code>cadb_err_t cadb_tcp_forward(const cadb_tcp_forward_config_t *config, cadb_net_t *local_net, cadb_socket_t local_handle, const cadb_cancel_t *cancel, cadb_tcp_forward_result_t *out_result)</code></strong></p>
 <dl class="api-details">
-<div><dt>Contract</dt><dd>Declared in <code>forward.h</code>. Bridges one host-accepted local connection to the device <code>tcp:&lt;port&gt;</code> service until close or cancellation, honoring ADB flow control and local half-close. The local handle stays caller-owned; concurrent clients need separate sessions.</dd></div>
+<div><dt>Contract</dt><dd>Declared in <code>forward.h</code>. Bridges one host-accepted local connection to the device <code>tcp:&lt;port&gt;</code> service until close or cancellation, honoring ADB flow control and local half-close. The local handle stays caller-owned; concurrent clients may use separate streams of the same session from separate threads.</dd></div>
 <div><dt>Return / output</dt><dd>Error code; result reports bytes delivered each way and which side closed first.</dd></div>
 </dl>
 </article>
@@ -756,7 +756,7 @@
             <li><strong>Match the transport to the platform.</strong> The built-in backend is POSIX TCP on POSIX platforms and Winsock TCP on Windows; both accept numeric IPv4/IPv6 addresses. Custom TLS verification policy requires caller-provided <code>cadb_net_ops_t</code>.</li>
             <li><strong>Provide TLS where required.</strong> The library exposes an optional TLS-upgrade callback but does not bundle a TLS implementation or pairing flow.</li>
             <li><strong>Observe current feature boundaries.</strong> SYNC supports push/pull/stat/list/remove; host-side adb server and USB transport have no public entry point in this version.</li>
-            <li><strong>Keep operations serialized.</strong> A session supports one active stream and must not be used concurrently. Only its cancellation token is designed to be shared across threads.</li>
+            <li><strong>One operation per stream.</strong> A session supports up to 64 concurrent streams and operations on different streams may run from multiple threads, but operations on a single stream must be serialized.</li>
             <li><strong>Preserve MIT notices.</strong> Closed-source redistribution is allowed when the cadb copyright and permission notice are included.</li>
           </ul>
           <p>For a runnable setup, continue to <a href="quick-start.html">Quick Start</a>. For authentication and host-language examples, see <a href="samples.html#authenticated-cli">Samples</a>.</p>

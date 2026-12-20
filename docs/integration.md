@@ -2,8 +2,8 @@
 
 libcadb is consumed five ways. All of them use the same C core; pick the
 one that matches your build system. Pin an immutable release tag or full
-commit SHA (see [api-stability.md](api-stability.md); the API is frozen
-for the 1.x series from v1.0.0).
+commit SHA (see [api-stability.md](api-stability.md); cadb is pre-1.0,
+so the API is not frozen yet and may change in minor releases).
 
 ## CMake (find_package)
 
@@ -22,7 +22,7 @@ target_link_libraries(app PRIVATE cadb::cadb)
 include(FetchContent)
 FetchContent_Declare(cadb
   GIT_REPOSITORY https://github.com/weenas/cadb.git
-  GIT_TAG v1.0.0)
+  GIT_TAG v0.4.0)
 FetchContent_MakeAvailable(cadb)
 target_link_libraries(app PRIVATE cadb::cadb)
 ```
@@ -44,24 +44,24 @@ Static builds define `CADB_STATIC` via the `.pc` Cflags automatically.
 ## Swift (Swift Package Manager)
 
 Add `https://github.com/weenas/cadb` as a package dependency (from
-`1.0.0`) and `import Cadb`. The root `Package.swift` compiles the C core
+`0.4.0`) and `import Cadb`. The root `Package.swift` compiles the C core
 directly and exposes a type-safe async wrapper. The optional pairing
 module is not included. See `bindings/swift/README.md`.
 
 ## Kotlin/Android (Maven)
 
-Published to Maven Central from v1.0.0 by the release workflow
+Published to Maven Central from v0.4.0 by the release workflow
 (signed with the project GPG key):
 
 ```kotlin
-dependencies { implementation("com.weenas:cadb-android:1.0.0") }
+dependencies { implementation("com.weenas:cadb-android:0.4.0") }
 ```
 
 See `bindings/kotlin/README.md`.
 
 ## Prebuilt archives, Homebrew, vcpkg
 
-From v1.0.0 onward, GitHub Releases carry prebuilt static/shared
+From v0.4.0 onward, GitHub Releases carry prebuilt static/shared
 archives for macOS, Linux, and Windows plus `.deb` packages for Linux
 (with `.sha256` files); Homebrew tap and vcpkg packaging lives under
 `packaging/`. See

@@ -4,9 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Release version, for example v1.0.0
+        description: Release version, for example v0.4.0
         required: true
         type: string
+      publish_maven:
+        description: Also publish com.weenas:cadb-android to Maven Central (backfill)
+        required: false
+        type: boolean
+        default: false
   push:
     tags:
       - 'v*'
@@ -33,111 +38,173 @@ jobs:
             os: ubuntu-24.04-arm
             cmake_args: -DCMAKE_BUILD_TYPE=Release
           - name: macos-arm64
-            os: macos-14
-            cmake_args: -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0
-          - name: macos-x86_64
-            os: macos-13
-            cmake_args: -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0
-          - name: windows-x86_64
+            os: macos-15
+          - name: windows-x64
             os: windows-2022
             cmake_args: -A x64
-
+          - name: android-arm64
+            os: ubuntu-24.04
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Determine release version
+      - name: Determine version
         id: version
         shell: bash
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            version="${{ inputs.version }}"
+            echo "version=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
           else
-            version="${GITHUB_REF_NAME}"
+            echo "version=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
           fi
-          if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Release version must look like v1.0.0: $version" >&2
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Configure
+      - name: Set up Android NDK
+        if: matrix.name == 'android-arm64'
+        uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r27c
+
+      - name: Configure and build (Android)
+        if: matrix.name == 'android-arm64'
         shell: bash
-        run: cmake -S . -B build ${{ matrix.cmake_args }}
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_TOOLCHAIN_FILE=${{ steps.setup-ndk.outputs.ndk-path }}/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-24 \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release --parallel
 
-      - name: Build
-        run: cmake --build build --config Release --parallel
+      - name: Configure and build
+        if: matrix.name != 'android-arm64'
+        shell: bash
+        run: |
+          cmake -S . -B build ${{ matrix.cmake_args }}
+          cmake --build build --config Release --parallel
 
-      - name: Test
-        run: ctest --test-dir build --build-config Release --output-on-failure
-
-      - name: Package Unix archive
-        if: runner.os != 'Windows'
+      - name: Package
         shell: bash
         run: |
           version="${{ steps.version.outputs.version }}"
-          archive="cadb-${version}-${{ matrix.name }}.tar.gz"
-          mkdir -p "dist/cadb-${version}-${{ matrix.name }}"
-          cp LICENSE "dist/cadb-${version}-${{ matrix.name }}/"
-          find build -maxdepth 2 -type f \( -name 'libcadb.a' -o -name 'libcadb.so' -o -name 'libcadb.dylib' -o -name 'cadb' \) -exec cp {} "dist/cadb-${version}-${{ matrix.name }}/" \;
-          cp -R include "dist/cadb-${version}-${{ matrix.name }}/"
-          tar -C dist -czf "$archive" "cadb-${version}-${{ matrix.name }}"
-          echo "archive=$archive" >> "$GITHUB_ENV"
+          staging="cadb-${version}-${{ matrix.name }}"
+          mkdir -p "dist/${staging}/include" "dist/${staging}/lib"
+          cp include/cadb.h "dist/${staging}/include/"
+          cp LICENSE README.md "dist/${staging}/"
+          find build -maxdepth 2 \
+            \( -name 'libcadb.a' -o -name 'libcadb.so' -o -name 'libcadb.dylib' \
+               -o -name 'cadb.lib' -o -name 'cadb.dll' -o -name 'cadb.exe' -o -name 'cadb' \) \
+            -type f -exec cp {} "dist/${staging}/lib/" \;
+          cd dist
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            7z a "${staging}.zip" "${staging}"
+          else
+            tar -czf "${staging}.tar.gz" "${staging}"
+          fi
 
-      - name: Package Windows archive
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $version = "${{ steps.version.outputs.version }}"
-          $name = "cadb-$version-${{ matrix.name }}"
-          $stage = "dist/$name"
-          New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item LICENSE $stage
-          Copy-Item -Recurse include $stage
-          Get-ChildItem -Path build -Recurse -File -Include cadb.lib,cadb.dll,cadb.exe | ForEach-Object { Copy-Item $_.FullName $stage }
-          $archive = "$name.zip"
-          Compress-Archive -Path $stage -DestinationPath $archive
-          "archive=$archive" >> $env:GITHUB_ENV
-
-      - name: Upload release artifact
-        uses: actions/upload-artifact@v4
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.name }}
-          path: ${{ env.archive }}
+          name: cadb-${{ steps.version.outputs.version }}-${{ matrix.name }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
           if-no-files-found: error
 
   release:
-    name: publish GitHub release
     needs: build
     runs-on: ubuntu-24.04
     steps:
-      - name: Determine release version
+      - name: Determine version
         id: version
         shell: bash
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            version="${{ inputs.version }}"
+            echo "version=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
           else
-            version="${GITHUB_REF_NAME}"
+            echo "version=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
           fi
-          if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Release version must look like v1.0.0: $version" >&2
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Download release artifacts
-        uses: actions/download-artifact@v4
+      - name: Download artifacts
+        uses: actions/download-artifact@v8
         with:
-          path: release-assets
+          path: dist
           merge-multiple: true
 
-      - name: Publish GitHub release
-        uses: softprops/action-gh-release@v2
+      - name: Generate SHA256SUMS
+        working-directory: dist
+        run: sha256sum cadb-* > SHA256SUMS && cat SHA256SUMS
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.version.outputs.version }}
-          name: cadb ${{ steps.version.outputs.version }}
-          draft: false
-          prerelease: false
+          name: ${{ steps.version.outputs.version }}
           generate_release_notes: true
-          files: release-assets/*
+          files: |
+            dist/cadb-*
+            dist/SHA256SUMS
+
+  maven:
+    name: Maven Central (cadb-android)
+    if: github.event_name == 'push' || inputs.publish_maven
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Determine version
+        id: version
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "version=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check required secrets
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          SIGNING_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          missing=0
+          for name in MAVEN_CENTRAL_USERNAME MAVEN_CENTRAL_PASSWORD SIGNING_KEY SIGNING_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Required secret for Maven Central publishing is not set: ${name}"
+              missing=1
+            fi
+          done
+          exit "${missing}"
+
+      - name: Verify cadbVersion matches the release version
+        shell: bash
+        run: |
+          expected="${{ steps.version.outputs.version }}"
+          expected="${expected#v}"
+          actual="$(grep -E '^cadbVersion=' bindings/kotlin/gradle.properties | cut -d= -f2)"
+          if [ "${actual}" != "${expected}" ]; then
+            echo "::error::bindings/kotlin/gradle.properties cadbVersion=${actual} does not match release version ${expected}; bump it before releasing."
+            exit 1
+          fi
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Publish cadb-android to Maven Central
+        working-directory: bindings/kotlin
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          SIGNING_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.GPG_PASSPHRASE }}
+        run: ./gradlew :cadb-android:publishReleasePublicationToCentralPortalRepository

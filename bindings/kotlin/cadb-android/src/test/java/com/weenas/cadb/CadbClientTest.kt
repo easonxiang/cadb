@@ -14,7 +14,7 @@ import org.junit.Test
 class CadbClientTest {
     @Test
     fun versionConstantMatchesCore() {
-        assertEquals("1.0.0", CadbClient.VERSION)
+        assertEquals("0.4.0", CadbClient.VERSION)
     }
 
     @Test

@@ -4,7 +4,8 @@ CI tests libcadb against mocks and a fake `adbd` over loopback
 sockets. That cannot catch device quirks: real `adbd` builds, AUTH
 prompts, shell tool availability (`tar`, `dd`, `cat`), SYNC behavior
 on TV firmware, or timing under a real network. The device suite
-fills that gap. It is **not** part of CTest and never runs in CI —
+fills that gap. It is **not** part of CTest and never runs in CI
+(CI only compiles it, so platform build breaks are caught) —
 it needs physical hardware.
 
 ## Build and run
@@ -51,7 +52,7 @@ last line is machine-readable: `RESULT pass=N fail=N skip=N`.
 | `tar` | directory tree transfer (nested/empty/200 KiB), method + fallback reported |
 | `resume` | resumable push and pull from a seeded 200 KiB `.cadb-part` staging file |
 | `pairing` | pairing codec round trip; with code/port, probes the pairing endpoint. Full SPAKE2 needs a host TLS/SPAKE2 backend, which cadb does not bundle (see `docs/pairing.md`), so the live exchange is reported as SKIP, never faked |
-| `forward` | TCP forwarding: a raw CNXN packet round-trips through `cadb_tcp_forward` to the device adbd port (POSIX hosts; SKIP on Windows) |
+| `forward` | TCP forwarding: a raw CNXN packet round-trips through `cadb_tcp_forward` to the device adbd port (CNXN or AUTH reply accepted; AUTH-required devices answer with an AUTH challenge) (POSIX hosts; SKIP on Windows) |
 
 Every case asserts on content, not just return codes, and the suite
 cleans up after itself: the remote scratch directory

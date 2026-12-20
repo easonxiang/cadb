@@ -46,8 +46,8 @@ verification: the first and last chunks already present (chunk size
 configurable, default 256 KiB) are read back with `dd` and compared
 byte for byte with the expected bytes. A mismatch restarts from
 offset 0. The remaining bytes are appended through a shell v2
-stream (`cat >>` on push, `dd` from the verified chunk boundary on
-pull). The result reports `resumed_bytes` and the bytes actually
+stream (`cat >>` on push, `dd` from the last 4096-byte boundary of the verified
+prefix on pull). The result reports `resumed_bytes` and the bytes actually
 moved by the call. When the device lacks `dd`/`cat`, AUTO falls
 back to a plain SYNC file transfer (`fell_back` is set).
 

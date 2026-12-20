@@ -250,7 +250,7 @@ thresholds, Windows MSVC static/shared builds, and the Swift and
 Kotlin/Android binding builds.
 
 CI tests run against mocks and a fake `adbd`. Before a release, also
-run the real-device suite against a physical TV (never in CI):
+run the real-device suite against a physical TV (CI only compiles it, never runs it):
 `-DCADB_BUILD_DEVICE_TESTS=ON`, then
 `cadb-device-test <tv-ip>`. See
 [docs/device-testing.md](docs/device-testing.md) for the checklist.
@@ -278,7 +278,7 @@ ctest --test-dir build --output-on-failure
 | `CADB_STRICT_WARNINGS` | `ON` / `OFF` | Enable `-Wall -Wextra -Wpedantic -Wshadow -Wconversion` (or `/W4`) |
 | `CADB_ENABLE_SANITIZERS` | `OFF` | Instrument cadb and its tests/examples with AddressSanitizer and UndefinedBehaviorSanitizer (GCC/Clang only) |
 | `CADB_COVERAGE` | `OFF` | Build with gcov coverage instrumentation (GCC/Clang, non-MSVC driver) |
-| `CADB_BUILD_DEVICE_TESTS` | `OFF` | Build `cadb-device-test`, the real-device suite under `tests/device/` (needs hardware; not in CTest/CI) |
+| `CADB_BUILD_DEVICE_TESTS` | `OFF` | Build `cadb-device-test`, the real-device suite under `tests/device/` (needs hardware to run; not in CTest, CI only compiles it) |
 | `CADB_BUILD_DOCS` | `OFF` | Build the Doxygen API documentation (`docs` target, when Doxygen is found) |
 
 ### Address and Undefined Behavior Sanitizer Checks

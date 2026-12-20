@@ -40,7 +40,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <threads.h>
 #include <time.h>
 
 #if defined(_WIN32)
@@ -55,6 +54,7 @@
 #define dt_rmdir(path) _rmdir(path)
 #else
 #include <dirent.h>
+#include <pthread.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -63,6 +63,87 @@
 #define dt_mkdir(path) mkdir(path, 0755)
 #define dt_unlink(path) unlink(path)
 #define dt_rmdir(path) rmdir(path)
+#endif
+
+/*
+ * Minimal thread abstraction. C11 <threads.h> is not available with
+ * Apple clang on macOS, so use pthread on POSIX and Win32 threads on
+ * Windows instead.
+ */
+typedef int (*dt_thread_fn_t)(void *arg);
+typedef struct dt_thread_start {
+    dt_thread_fn_t fn;
+    void *arg;
+} dt_thread_start_t;
+
+#if defined(_WIN32)
+typedef HANDLE dt_thread_t;
+
+static DWORD WINAPI dt_thread_trampoline(LPVOID param)
+{
+    dt_thread_start_t *start = (dt_thread_start_t *)param;
+    dt_thread_fn_t fn = start->fn;
+    void *arg = start->arg;
+    free(start);
+    (void)fn(arg);
+    return 0;
+}
+
+static int dt_thread_create(dt_thread_t *thread, dt_thread_fn_t fn, void *arg)
+{
+    dt_thread_start_t *start =
+        (dt_thread_start_t *)malloc(sizeof(*start));
+    if (start == NULL) {
+        return -1;
+    }
+    start->fn = fn;
+    start->arg = arg;
+    *thread = CreateThread(NULL, 0, dt_thread_trampoline, start, 0, NULL);
+    if (*thread == NULL) {
+        free(start);
+        return -1;
+    }
+    return 0;
+}
+
+static void dt_thread_join(dt_thread_t thread)
+{
+    WaitForSingleObject(thread, INFINITE);
+    CloseHandle(thread);
+}
+#else
+typedef pthread_t dt_thread_t;
+
+static void *dt_thread_trampoline(void *param)
+{
+    dt_thread_start_t *start = (dt_thread_start_t *)param;
+    dt_thread_fn_t fn = start->fn;
+    void *arg = start->arg;
+    free(start);
+    (void)fn(arg);
+    return NULL;
+}
+
+static int dt_thread_create(dt_thread_t *thread, dt_thread_fn_t fn, void *arg)
+{
+    dt_thread_start_t *start =
+        (dt_thread_start_t *)malloc(sizeof(*start));
+    if (start == NULL) {
+        return -1;
+    }
+    start->fn = fn;
+    start->arg = arg;
+    if (pthread_create(thread, NULL, dt_thread_trampoline, start) != 0) {
+        free(start);
+        return -1;
+    }
+    return 0;
+}
+
+static void dt_thread_join(dt_thread_t thread)
+{
+    pthread_join(thread, NULL);
+}
 #endif
 
 #ifdef CADB_DEVICE_HAVE_OPENSSL
@@ -712,7 +793,7 @@ static int dt_concurrent_worker(void *arg)
 static dt_result_t case_concurrent(dt_ctx_t *ctx)
 {
     enum { WORKERS = 4 };
-    thrd_t threads[WORKERS];
+    dt_thread_t threads[WORKERS];
     dt_concurrent_arg_t args[WORKERS];
     int i;
     int ok = 0;
@@ -720,14 +801,18 @@ static dt_result_t case_concurrent(dt_ctx_t *ctx)
         args[i].ctx = ctx;
         args[i].index = i;
         args[i].ok = 0;
-        if (thrd_create(&threads[i], dt_concurrent_worker, &args[i]) !=
-            thrd_success) {
-            dt_detail(ctx, "thrd_create failed");
+        if (dt_thread_create(&threads[i], dt_concurrent_worker,
+                             &args[i]) != 0) {
+            int j;
+            dt_detail(ctx, "thread create failed");
+            for (j = 0; j < i; ++j) {
+                dt_thread_join(threads[j]);
+            }
             return DT_FAIL;
         }
     }
     for (i = 0; i < WORKERS; ++i) {
-        thrd_join(threads[i], NULL);
+        dt_thread_join(threads[i]);
         ok += args[i].ok;
     }
     if (ok != WORKERS) {
@@ -939,7 +1024,7 @@ static dt_result_t case_forward(dt_ctx_t *ctx)
      * state unspecified. */
     dt_session_t session;
     dt_forward_arg_t forward;
-    thrd_t thread;
+    dt_thread_t thread;
     int pair[2];
     uint8_t header[CADB_HEADER_SIZE];
     uint8_t reply[CADB_HEADER_SIZE];
@@ -964,11 +1049,11 @@ static dt_result_t case_forward(dt_ctx_t *ctx)
     forward.device_port = ctx->opts.port;
     forward.local_fd = pair[1];
     forward.err = CADB_ERR_INTERNAL;
-    if (thrd_create(&thread, dt_forward_worker, &forward) != thrd_success) {
+    if (dt_thread_create(&thread, dt_forward_worker, &forward) != 0) {
         close(pair[0]);
         close(pair[1]);
         dt_session_close(&session);
-        dt_detail(ctx, "thrd_create failed");
+        dt_detail(ctx, "thread create failed");
         return DT_FAIL;
     }
     packet.command = CADB_CMD_CNXN;
@@ -1004,7 +1089,7 @@ static dt_result_t case_forward(dt_ctx_t *ctx)
     }
     close(pair[0]);
     cadb_cancel_trigger(session.cancel);
-    thrd_join(thread, NULL);
+    dt_thread_join(thread);
     close(pair[1]);
     dt_session_close(&session);
     if (err != CADB_OK) {
@@ -1087,7 +1172,7 @@ static void dt_usage(const char *program)
     printf(
         "Usage: %s <device-ip> [options]\n"
         "\n"
-        "Real-device test suite for libcadb (not part of CI).\n"
+        "Real-device test suite for libcadb (CI only compiles it).\n"
         "Enable ADB over TCP / wireless debugging on the TV first.\n"
         "\n"
         "Options:\n"

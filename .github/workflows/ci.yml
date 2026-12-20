@@ -99,7 +99,7 @@ jobs:
       - name: Run CTest
         run: ctest --test-dir build -C Release --output-on-failure
   
-    install-and-consume:
+  install-and-consume:
     name: Install & Downstream Integration
     runs-on: ubuntu-latest
     steps:

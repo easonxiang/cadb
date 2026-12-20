@@ -71,7 +71,7 @@ typedef struct cadb_tcp_forward_result {
  * session should be discarded.
  *
  * The local transport's receive callback must report end-of-stream as
- * CADB_OK with zero bytes (the built-in POSIX backend does) and must
+ * CADB_OK with zero bytes (the built-in POSIX/Winsock backends do) and must
  * return CADB_ERR_TIMEOUT without consuming bytes when no data arrives
  * within the poll interval. out_result may be NULL.
  */

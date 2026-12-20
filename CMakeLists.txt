@@ -20,6 +20,11 @@ option(CADB_STRICT_WARNINGS "Enable strict compiler warnings" ${CADB_IS_TOP_LEVE
 option(CADB_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(CADB_BUILD_PAIRING "Build the optional cadb-pairing protocol layer" OFF)
 
+if(WIN32)
+    # Keep DLLs beside test/example executables so CTest can load them.
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+endif()
+
 if(CADB_ENABLE_SANITIZERS)
     if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang|AppleClang" AND NOT MSVC)
         add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
@@ -32,8 +37,18 @@ endif()
 
 if(WIN32)
     option(CADB_WITH_POSIX_NET "Enable built-in POSIX TCP backend" OFF)
+    option(CADB_WITH_WINSOCK_NET "Enable built-in Winsock TCP backend" ON)
 else()
     option(CADB_WITH_POSIX_NET "Enable built-in POSIX TCP backend" ON)
+    option(CADB_WITH_WINSOCK_NET "Enable built-in Winsock TCP backend" OFF)
+endif()
+
+if(CADB_WITH_POSIX_NET AND CADB_WITH_WINSOCK_NET)
+    message(FATAL_ERROR
+        "Enable only one built-in TCP backend: CADB_WITH_POSIX_NET or CADB_WITH_WINSOCK_NET")
+endif()
+if(CADB_WITH_WINSOCK_NET AND NOT WIN32)
+    message(FATAL_ERROR "CADB_WITH_WINSOCK_NET requires Windows")
 endif()
 
 set(CADB_SOURCES
@@ -49,6 +64,9 @@ set(CADB_SOURCES
 
 if(CADB_WITH_POSIX_NET)
     list(APPEND CADB_SOURCES src/cadb_net_posix.c)
+endif()
+if(CADB_WITH_WINSOCK_NET)
+    list(APPEND CADB_SOURCES src/cadb_net_winsock.c)
 endif()
 
 add_library(cadb ${CADB_SOURCES})
@@ -77,6 +95,14 @@ if(NOT BUILD_SHARED_LIBS)
 endif()
 if(CADB_WITH_POSIX_NET)
     target_compile_definitions(cadb PRIVATE CADB_WITH_POSIX_NET=1)
+endif()
+if(CADB_WITH_WINSOCK_NET)
+    target_compile_definitions(cadb PRIVATE CADB_WITH_WINSOCK_NET=1)
+    target_link_libraries(cadb PRIVATE ws2_32)
+endif()
+if(MSVC)
+    # cadb_cancel_t uses C11 <stdatomic.h>; MSVC exposes it behind this flag.
+    target_compile_options(cadb PRIVATE /experimental:c11atomics)
 endif()
 
 if(CADB_STRICT_WARNINGS)

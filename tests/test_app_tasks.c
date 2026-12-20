@@ -274,7 +274,7 @@ static void mock_close(void *context, cadb_socket_t handle)
 int main(void)
 {
     cadb_net_ops_t ops = {mock_connect, mock_send, mock_receive, mock_close, NULL};
-    mock_peer_t peer = {0};
+    static mock_peer_t peer; /* ~832 KiB: exceeds default Windows stack */
     cadb_net_config_t net_config = {&ops, &peer, 100u};
     cadb_net_t *net = NULL;
     cadb_endpoint_t endpoint = {{0}, 5555u};

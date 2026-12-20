@@ -405,7 +405,7 @@
 
         <section class="guide-section" id="network" aria-labelledby="network-title">
           <p class="eyebrow">03 / NETWORK</p><h2 id="network-title">Transport handles and callback contracts</h2>
-          <p>Declared in <code>net.h</code>. A network object provides connect/send/receive/close and an optional in-place TLS upgrade. The built-in POSIX backend can be selected with <code>ops = NULL</code> when compiled in.</p>
+          <p>Declared in <code>net.h</code>. A network object provides connect/send/receive/close and an optional in-place TLS upgrade. The built-in POSIX/Winsock backend can be selected with <code>ops = NULL</code> when compiled in.</p>
           <h3 class="subheading">Functions</h3>
           <div class="api-list">
 <article class="api-entry">
@@ -753,9 +753,9 @@
           <p class="eyebrow">08 / COMPATIBILITY</p><h2 id="compatibility-title">Version compatibility and capability limits</h2>
           <ul class="detail-list">
             <li><strong>Pin the source.</strong> Before 1.0, source and binary compatibility are not guaranteed. Depend on a release tag or full commit SHA, not a moving branch.</li>
-            <li><strong>Match the transport to the platform.</strong> The built-in backend is POSIX TCP and accepts numeric IPv4/IPv6 addresses. Windows or custom TLS verification policy requires caller-provided <code>cadb_net_ops_t</code>.</li>
+            <li><strong>Match the transport to the platform.</strong> The built-in backend is POSIX TCP on POSIX platforms and Winsock TCP on Windows; both accept numeric IPv4/IPv6 addresses. Custom TLS verification policy requires caller-provided <code>cadb_net_ops_t</code>.</li>
             <li><strong>Provide TLS where required.</strong> The library exposes an optional TLS-upgrade callback but does not bundle a TLS implementation or pairing flow.</li>
-            <li><strong>Observe current feature boundaries.</strong> SYNC supports push/pull/stat/list/remove; host-side adb server, USB transport, and built-in Windows sockets have no public entry point in this version.</li>
+            <li><strong>Observe current feature boundaries.</strong> SYNC supports push/pull/stat/list/remove; host-side adb server and USB transport have no public entry point in this version.</li>
             <li><strong>Keep operations serialized.</strong> A session supports one active stream and must not be used concurrently. Only its cancellation token is designed to be shared across threads.</li>
             <li><strong>Preserve MIT notices.</strong> Closed-source redistribution is allowed when the cadb copyright and permission notice are included.</li>
           </ul>

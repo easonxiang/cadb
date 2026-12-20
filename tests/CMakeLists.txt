@@ -10,7 +10,7 @@ function(cadb_add_test name source)
             target_compile_options(${name} PRIVATE -Wall -Wextra -Wpedantic)
         endif()
     endif()
-    add_test(NAME ${name} COMMAND ${name})
+    add_test(NAME ${name} COMMAND ${CMAKE_COMMAND} -DTEST_EXE=$<TARGET_FILE:${name}> -DTEST_NAME=${name} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_annotate.cmake)
 endfunction()
 
 cadb_add_test(cadb_test_adb_packet test_adb_packet.c)

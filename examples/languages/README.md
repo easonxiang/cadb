@@ -4,7 +4,9 @@ These examples call the example-only C facade in `cadb_sample.h`. It queries
 `ro.product.model` from an **unauthenticated** ADB TCP endpoint, such as a
 local emulator or a test device configured without ADB authentication. They
 demonstrate how each language crosses the C ABI; they are not complete app
-projects or ready-made language bindings.
+projects or ready-made language bindings. Swift and Kotlin/Android users
+should prefer the official bindings in `bindings/swift` and
+`bindings/kotlin` (see the repository README).
 
 For a secured device, implement the application's `cadb_auth_provider_t`
 callbacks and transport policy in its native layer. The CLI sample

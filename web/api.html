@@ -64,7 +64,8 @@
           <li><a href="#sync"><span>05</span> SYNC</a></li>
           <li><a href="#tasks"><span>06</span> Tasks</a></li>
           <li><a href="#discovery"><span>07</span> Discovery</a></li>
-          <li><a href="#compatibility"><span>08</span> Compatibility</a></li>
+          <li><a href="#pairing"><span>08</span> Pairing (optional)</a></li>
+          <li><a href="#compatibility"><span>09</span> Compatibility</a></li>
         </ol></nav>
       </aside>
 
@@ -164,7 +165,7 @@
 <h3 class="api-definition"><strong><code>CADB_ERR_BUSY</code> (12)</strong></h3>
 <dl class="api-details">
 <div><dt>Meaning</dt><dd>Object cannot accept this operation now</dd></div>
-<div><dt>Typical context</dt><dd>Concurrent task or second active ADB stream.</dd></div>
+<div><dt>Typical context</dt><dd>65th concurrent stream, a second operation on a stream already in use, or a concurrent task.</dd></div>
 </dl>
 </article>
 </div>
@@ -187,7 +188,7 @@
 <article class="api-entry">
 <p class="api-signature"><strong><code>CADB_VERSION_STRING</code></strong></p>
 <dl class="api-details">
-<div><dt>Definition</dt><dd><code>"0.2.0"</code></dd></div>
+<div><dt>Definition</dt><dd><code>"0.3.0"</code></dd></div>
 <div><dt>Use</dt><dd>Compile-time version string.</dd></div>
 </dl>
 </article>
@@ -458,7 +459,7 @@
 </dl>
 </article>
 </div>
-          <p>Custom <code>cadb_net_ops_t</code> requires connect, send, receive, and close callbacks. Each must honor timeout and cancellation; send/receive may make partial progress, but zero progress with <code>CADB_OK</code> is treated as I/O failure. Serialize operations on each socket handle.</p>
+          <p>Custom <code>cadb_net_ops_t</code> requires connect, send, receive, and close callbacks. Each must honor timeout and cancellation; send/receive may make partial progress, but zero progress with <code>CADB_OK</code> is treated as I/O failure. Serialize operations on each socket handle. <code>cadb_net_receive_some</code> performs a single partial receive (orderly shutdown reports <code>CADB_OK</code> with 0 bytes; timeout consumes nothing).</p>
         </section>
 
         <section class="guide-section" id="adb" aria-labelledby="adb-title">
@@ -736,7 +737,15 @@
 </dl>
 </article>
 </div>
-          <p>The progress callback runs synchronously during APK transfer; a non-OK status cancels and propagates. The update callback observes transfer/install/cleanup/final stages and cannot alter execution. Never block the callback waiting on work that needs the current task thread.</p>
+          <article class="api-entry">
+<p class="api-signature"><strong><code>cadb_task_query_apps / cadb_task_query_app_metadata_v1 / cadb_task_query_app_metadata_v2</code></strong></p>
+<dl class="api-details"><div><dt>Purpose</dt><dd>Declared in <code>apps.h</code>. List installed apps for user 0; the versioned metadata tasks additionally report labels, icons, and (v2) version/storage details with per-field availability.</dd></div></dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_task_uninstall_app / cadb_task_enable_app / cadb_task_disable_app</code></strong></p>
+<dl class="api-details"><div><dt>Purpose</dt><dd>Declared in <code>apps.h</code>. Uninstall/enable/disable a package for user 0; system packages are refused by default (fail closed) unless explicitly allowed.</dd></div></dl>
+</article>
+<p>The progress callback runs synchronously during APK transfer; a non-OK status cancels and propagates. The update callback observes transfer/install/cleanup/final stages and cannot alter execution. Never block the callback waiting on work that needs the current task thread.</p>
         </section>
 
         <section class="guide-section" id="discovery" aria-labelledby="discovery-title">
@@ -749,12 +758,23 @@
           </article></div>
         </section>
 
+        <section class="guide-section" id="pairing" aria-labelledby="pairing-title">
+          <p class="eyebrow">08 / PAIRING (OPTIONAL)</p><h2 id="pairing-title">Wireless-debugging pairing protocol layer</h2>
+          <p>Declared in <code>pairing.h</code>, built only with <code>-DCADB_BUILD_PAIRING=ON</code> and linked as <code>cadb::pairing</code>; it is not included by <code>cadb/cadb.h</code>. The module owns the pairing state machine and wire codec; the host supplies TLS, SPAKE2, HKDF/AES-GCM, identity storage, and mDNS browsing through backend callbacks. See <a href="https://github.com/weenas/cadb/blob/main/docs/pairing.md">docs/pairing.md</a>.</p>
+          <div class="api-list">
+<article class="api-entry"><p class="api-signature"><strong><code>cadb_pairing_pair</code></strong></p><dl class="api-details"><div><dt>Purpose</dt><dd>Runs one pairing exchange against the host backend; wrong code reports authentication failure, fingerprint mismatch reports identity changed before SPAKE2.</dd></div></dl></article>
+<article class="api-entry"><p class="api-signature"><strong><code>cadb_pairing_encode_header / cadb_pairing_decode_header</code></strong></p><dl class="api-details"><div><dt>Purpose</dt><dd>Encode/decode the 6-byte big-endian pairing packet header.</dd></div></dl></article>
+<article class="api-entry"><p class="api-signature"><strong><code>cadb_pairing_encode_peer_info / cadb_pairing_decode_peer_info</code></strong></p><dl class="api-details"><div><dt>Purpose</dt><dd>Encode/decode the fixed 8192-byte PeerInfo block.</dd></div></dl></article>
+<article class="api-entry"><p class="api-signature"><strong><code>cadb_pairing_service_type / cadb_pairing_discovery_start / cadb_pairing_discovery_stop</code></strong></p><dl class="api-details"><div><dt>Purpose</dt><dd>Service-type constants for <code>_adb-tls-pairing._tcp</code> / <code>_adb-tls-connect._tcp</code> and the discovery backend abstraction; browsing itself is platform code.</dd></div></dl></article>
+          </div>
+        </section>
+
         <section class="guide-section guide-last" id="compatibility" aria-labelledby="compatibility-title">
-          <p class="eyebrow">08 / COMPATIBILITY</p><h2 id="compatibility-title">Version compatibility and capability limits</h2>
+          <p class="eyebrow">09 / COMPATIBILITY</p><h2 id="compatibility-title">Version compatibility and capability limits</h2>
           <ul class="detail-list">
             <li><strong>Pin the source.</strong> Before 1.0, source and binary compatibility are not guaranteed. Depend on a release tag or full commit SHA, not a moving branch.</li>
             <li><strong>Match the transport to the platform.</strong> The built-in backend is POSIX TCP on POSIX platforms and Winsock TCP on Windows; both accept numeric IPv4/IPv6 addresses. Custom TLS verification policy requires caller-provided <code>cadb_net_ops_t</code>.</li>
-            <li><strong>Provide TLS where required.</strong> The library exposes an optional TLS-upgrade callback but does not bundle a TLS implementation or pairing flow.</li>
+            <li><strong>Provide TLS where required.</strong> The core exposes an optional TLS-upgrade callback but bundles no TLS or SPAKE2 implementation. The optional <code>cadb-pairing</code> module provides the wireless-debugging pairing state machine and codec over host TLS/SPAKE2/mDNS backends.</li>
             <li><strong>Observe current feature boundaries.</strong> SYNC supports push/pull/stat/list/remove; host-side adb server and USB transport have no public entry point in this version.</li>
             <li><strong>One operation per stream.</strong> A session supports up to 64 concurrent streams and operations on different streams may run from multiple threads, but operations on a single stream must be serialized.</li>
             <li><strong>Preserve MIT notices.</strong> Closed-source redistribution is allowed when the cadb copyright and permission notice are included.</li>
@@ -769,6 +789,6 @@
     <a class="brand footer-brand" href="index.html" aria-label="cadb home"><img class="brand-logo" src="branding/cadb-logo-dark.svg" alt=""></a>
     <p>A small C11 ADB client library. Built for direct device connections.</p>
     <nav class="footer-nav" aria-label="Footer navigation"><a href="https://github.com/weenas/cadb/blob/main/LICENSE">MIT License</a><a href="quick-start.html">Quick Start</a><a href="samples.html#authenticated-cli">Samples</a><a href="https://github.com/weenas/cadb/issues">Issues</a><a href="https://github.com/weenas/cadb">GitHub <span aria-hidden="true">↗</span></a></nav>
-  </div><div class="container footer-bottom"><span>© cadb contributors</span><span>Pure C11 <span aria-hidden="true">·</span> MIT <span aria-hidden="true">·</span> v0.2.1</span></div></footer>
+  </div><div class="container footer-bottom"><span>© cadb contributors</span><span>Pure C11 <span aria-hidden="true">·</span> MIT <span aria-hidden="true">·</span> v0.3.0</span></div></footer>
 </body>
 </html>

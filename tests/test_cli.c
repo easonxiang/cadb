@@ -741,6 +741,9 @@ static int run_cli(const char *arguments)
         fprintf(stderr, "[cli] %s\n%s\n", command, g_output);
     }
     status = cli_pclose(pipe);
+    fprintf(stderr, "::notice title=cli-diag::%s => %d out=%.200s\n",
+            arguments, status, g_output);
+    fflush(stderr);
 #if defined(_WIN32)
     return status;
 #else

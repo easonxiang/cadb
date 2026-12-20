@@ -53,6 +53,8 @@ cadb_task_send_key
 cadb_task_send_text
 cadb_task_uninstall_app
 cadb_tcp_forward
+cadb_transfer_pull
+cadb_transfer_push
 cadb_validate_payload
 cadb_version_number
 cadb_version_string

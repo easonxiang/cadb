@@ -40,7 +40,9 @@ cadb -s 192.168.1.20 shell getprop ro.product.model
 cadb -s 192.168.1.20 shell            # interactive line shell
 cadb -s 192.168.1.20 exec "shell:echo hi"   # raw ADB service
 cadb -s 192.168.1.20 push app.apk /data/local/tmp/app.apk
+cadb -s 192.168.1.20 push ./tree /data/local/tmp/tree        # directory tree
 cadb -s 192.168.1.20 pull /sdcard/Download/log.txt ./log.txt
+cadb -s 192.168.1.20 push big.bin /data/local/tmp/big.bin --resume
 cadb -s 192.168.1.20 stat /data/local/tmp/app.apk
 cadb -s 192.168.1.20 list /data/local/tmp
 cadb -s 192.168.1.20 install app.apk
@@ -56,8 +58,13 @@ Notes:
   the process exit code is the remote command's exit code. Output is
   buffered (4 MiB per stream); truncation is reported on stderr. The
   interactive form runs one shell v2 command per line and is not a PTY.
-- `push` accepts `--mode <octal>` (default `0644`). Transfers report
-  progress on stderr.
+- `push`/`pull` accept files and directory trees. By default they
+  stream a tar archive through the device `tar` and fall back to
+  recursive SYNC; `--tar` and `--sync` force a method, and `--resume`
+  makes a single-file transfer resumable via a verified
+  `.cadb-part` staging file (see [transfer.md](transfer.md)).
+  `push` also accepts `--mode <octal>` (default `0644`). The summary
+  line reports the method used, bytes, and file count.
 - `install` with one APK uses the single-APK task; with several it
   installs them together as a split set (`pm install-multiple`).
   Remote temp files are cleaned up either way.

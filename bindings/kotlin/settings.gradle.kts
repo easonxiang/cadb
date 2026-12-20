@@ -17,7 +17,7 @@ rootProject.name = "cadb-kotlin"
 include(":cadb-android")
 
 gradle.buildFinished {
-    val failure = buildResult.failure
+    val failure = it.failure
     if (failure != null) {
         val msg = generateSequence(failure as Throwable?) { it.cause }
             .joinToString(" | ") { it.message ?: it.javaClass.name }

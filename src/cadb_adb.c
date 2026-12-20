@@ -98,9 +98,17 @@ static void spin_unlock(atomic_bool *lock)
 static uint64_t now_ms(void)
 {
     struct timespec ts;
+#if defined(_WIN32)
     if (timespec_get(&ts, TIME_UTC) == 0) {
         return 0u;
     }
+#else
+    /* clock_gettime is available on Android API < 29, where bionic does
+     * not declare the C11 timespec_get. */
+    if (clock_gettime(CLOCK_REALTIME, &ts) != 0) {
+        return 0u;
+    }
+#endif
     return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
 }
 

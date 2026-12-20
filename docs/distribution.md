@@ -2,10 +2,11 @@
 
 libcadb ships as source and through package managers (Maven Central,
 Homebrew tap, Debian packages, vcpkg draft in `packaging/`). From
-v1.0.0 onward prebuilt archives and `.deb` packages are attached to
-GitHub Releases by the release workflow, and the public API is frozen
-for the 1.x series. Pin an immutable release tag or full commit SHA
-(see [api-stability.md](api-stability.md)).
+v0.4.0 onward prebuilt archives and `.deb` packages are attached to
+GitHub Releases by the release workflow. cadb is pre-1.0, so the
+public API is not frozen yet and may change in minor releases. Pin an
+immutable release tag or full commit SHA (see
+[api-stability.md](api-stability.md)).
 
 ## Prebuilt archives
 
@@ -75,7 +76,7 @@ pairing module, and the `cadb` CLI under `/usr`), built by
 `packaging/debian/build-deb.sh` from the shared Linux install tree:
 
 ```sh
-sudo apt install ./cadb_1.0.0_amd64.deb
+sudo apt install ./cadb_0.4.0_amd64.deb
 cadb version
 ```
 
@@ -89,6 +90,11 @@ workflow on every `vX.Y.Z` tag, signed with the project GPG key
 (secrets `MAVEN_CENTRAL_USERNAME`/`MAVEN_CENTRAL_PASSWORD`,
 `GPG_PRIVATE_KEY`/`GPG_PASSPHRASE`), via the Central Portal staging
 API. Central may take a while to sync after the workflow finishes.
+Manual `workflow_dispatch` runs publish to Maven Central only when the
+`publish_maven` input is set, which backfills a release whose tag
+predates the Maven job (for example v0.4.0) without moving the tag.
+The GitHub Release also carries a `SHA256SUMS` file covering every
+attached archive; verify downloads with `sha256sum -c SHA256SUMS`.
 
 ## vcpkg (draft overlay port)
 

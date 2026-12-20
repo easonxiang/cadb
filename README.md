@@ -49,8 +49,8 @@ To keep the library small, auditable, and MIT-pure, `cadb` intentionally exclude
 
 - **No host-side `adb` server / daemon**: Does not implement the `localhost:5037` smart-socket server, USB device tracking, or `adb start-server` management.
 - **No USB transport**: Only TCP (or caller-supplied `cadb_net_ops_t` stream transports) is supported; no `libusb` / WinUSB / IOKit USB code.
-- **No built-in RSA crypto, key storage, or TLS/SPAKE2 pairing**: Private key storage and signing are delegated to `cadb_auth_provider_t` callbacks; pairing and identity storage belong to the caller (e.g., iOS Keychain/SecKey or Android Keystore). A custom transport can provide an already-TLS-connected handle for wireless debugging, or implement the optional STLS upgrade hook; that hook is responsible for TLS handshake and peer validation.
-- **No mDNS / Bonjour / NSD**: Service discovery via `_adb-tls-connect._tcp` or `_adb-tls-pairing._tcp` should be handled by platform APIs (`NWBrowser`, `NsdManager`, Avahi, etc.).
+- **No built-in RSA crypto, key storage, or TLS/SPAKE2 implementation in the core**: Private key storage and signing are delegated to `cadb_auth_provider_t` callbacks. The optional `cadb-pairing` module (`-DCADB_BUILD_PAIRING=ON`, link `cadb::pairing`, include `<cadb/pairing.h>`) provides the wireless-debugging pairing state machine and wire codec, while TLS, SPAKE2, HKDF, AES-GCM, and identity storage remain host backend callbacks. See [Optional wireless-debugging pairing](docs/pairing.md).
+- **No built-in mDNS / Bonjour / NSD implementation**: `cadb-pairing` defines a discovery backend abstraction for `_adb-tls-connect._tcp` and `_adb-tls-pairing._tcp`; browsing itself uses platform APIs (`NWBrowser`, `NsdManager`, Avahi, etc.) in the host.
 - **No `SYNC` `pull` / `stat` / `list` yet**: Current `cadb_sync` focuses on pushing files (`SEND`/`DATA`/`DONE`) and removing temporary remote files.
 - **No built-in Winsock2 backend yet**: Built-in networking targets POSIX (`macOS`, `Linux`, `Android`, `iOS`); Windows consumers can plug in a `cadb_net_ops_t` implementation.
 
@@ -168,6 +168,7 @@ cadb/
 │   ├── cadb.h                  # Umbrella header
 │   ├── adb.h                   # Framing, CNXN/AUTH/STLS handshake, streams, exec
 │   ├── discovery.h             # IPv4 range TCP probing
+│   ├── pairing.h               # Optional wireless-debugging pairing layer
 │   ├── export.h                # Shared/static symbol visibility macros
 │   ├── net.h                   # Transport abstraction & POSIX backend hook
 │   ├── sync.h                  # SYNC file transfer
@@ -223,6 +224,7 @@ ctest --test-dir build --output-on-failure
 | `CADB_BUILD_EXAMPLES` | `ON` / `OFF` | Build sample binaries under `examples/` |
 | `CADB_ENABLE_INSTALL` | `ON` / `OFF` | Enable `cmake --install` rules, `cadbConfig.cmake`, and `cadb.pc` |
 | `CADB_WITH_POSIX_NET` | `ON` (non-Windows) / `OFF` (Windows) | Compile the built-in POSIX TCP transport |
+| `CADB_BUILD_PAIRING` | `OFF` | Build the optional `cadb::pairing` wireless-debugging pairing protocol layer (host supplies TLS/SPAKE2/mDNS backends) |
 | `CADB_STRICT_WARNINGS` | `ON` / `OFF` | Enable `-Wall -Wextra -Wpedantic -Wshadow -Wconversion` (or `/W4`) |
 | `CADB_ENABLE_SANITIZERS` | `OFF` | Instrument cadb and its tests/examples with AddressSanitizer and UndefinedBehaviorSanitizer (GCC/Clang only) |
 

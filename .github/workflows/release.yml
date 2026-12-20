@@ -87,8 +87,8 @@ jobs:
         run: |
           version="${{ steps.version.outputs.version }}"
           staging="cadb-${version}-${{ matrix.name }}"
-          mkdir -p "dist/${staging}/include" "dist/${staging}/lib"
-          cp include/cadb.h "dist/${staging}/include/"
+          mkdir -p "dist/${staging}/include/cadb" "dist/${staging}/lib"
+          cp include/cadb/cadb.h "dist/${staging}/include/cadb/"
           cp LICENSE README.md "dist/${staging}/"
           find build -maxdepth 2 \
             \( -name 'libcadb.a' -o -name 'libcadb.so' -o -name 'libcadb.dylib' \
@@ -207,4 +207,5 @@ jobs:
           MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
           SIGNING_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           SIGNING_PASSWORD: ${{ secrets.GPG_PASSPHRASE }}
-        run: ./gradlew :cadb-android:publishReleasePublicationToCentralPortalRepository
+        run: bash ./gradlew :cadb-android:publishReleasePublicationToCentralPortalRepository
+# Release packages and Maven Central publishing.

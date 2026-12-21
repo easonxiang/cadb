@@ -828,7 +828,10 @@ static int cli_resolve_device(cli_options_t *options)
 static void print_usage(FILE *out)
 {
     fprintf(out,
-            "cadb %s -- ADB over TCP, without the host adb server\n"
+            "cadb %s\n"
+            "A lightweight ADB client in C11 \u2014 connect, shell, "
+            "transfer, install\n"
+            "Homepage: https://cadb.weenas.com\n"
             "\n"
             "Usage: cadb [global options] <command> [arguments]\n"
             "\n"

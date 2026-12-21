@@ -32,10 +32,11 @@ not resolve DNS names, so timeouts and cancellation stay exact.
 
 Device selection works like `adb`: `cadb connect <host[:port]>`
 remembers the device (in `~/.cadb/devices`, or `$CADB_STATE`), and
-later commands use it without `-s` when it is the only known device,
-or the only online one when several are known. `-s`/`-H`/`$CADB_HOST`
-always win; with several devices online and no `-s`, the command
-fails and lists them. `cadb disconnect [host[:port]]` forgets one
+later commands use it without `-s`: the most recently connected
+device is the default when it is online, otherwise the only online
+known device. `-s`/`-H`/`$CADB_HOST` always win. If the known-device
+list cannot be saved, `connect` warns with the state path instead of
+failing silently. `cadb disconnect [host[:port]]` forgets one
 known device, or all of them without an argument.
 
 ## Commands

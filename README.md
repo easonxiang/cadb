@@ -59,7 +59,7 @@ AAR via `externalNativeBuild` CMake with a thin JNI shim, and exposes a
 coroutines API mirroring the Swift surface (connect, shell v2, SYNC
 push/pull/stat/list/remove, APK and split-APK install, TCP streams and
 single-connection port forwarding). Published to Maven Central from
-v0.4.0 as `com.weenas:cadb-android:0.4.0`. See
+v0.4.0 as `com.weenas:cadb-android:0.4.1`. See
 [bindings/kotlin/README.md](bindings/kotlin/README.md).
 
 ### Python
@@ -272,7 +272,9 @@ integration test that runs the public API over real loopback sockets
 TCP forwarding, concurrent streams, and error injection). CI also runs
 a coverage job (`-DCADB_COVERAGE=ON`, gcovr) with line/function
 thresholds, Windows MSVC static/shared builds, and the Swift,
-Kotlin/Android, and Python binding builds.
+Kotlin/Android binding builds. The Python binding has its own test
+suite under `bindings/python/tests` (run it locally; a dedicated
+Python CI job is not wired up yet).
 
 CI tests run against mocks and a fake `adbd`. Before a release, also
 run the real-device suite against a physical TV (CI only compiles it, never runs it):

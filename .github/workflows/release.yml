@@ -208,4 +208,10 @@ jobs:
           SIGNING_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           SIGNING_PASSWORD: ${{ secrets.GPG_PASSPHRASE }}
         run: bash ./gradlew :cadb-android:publishReleasePublicationToCentralPortalRepository
+      
 # Release packages and Maven Central publishing.
+      - name: Transfer staged artifacts to Central Portal
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+        run: bash scripts/central-portal-upload.sh

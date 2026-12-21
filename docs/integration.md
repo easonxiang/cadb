@@ -22,7 +22,7 @@ target_link_libraries(app PRIVATE cadb::cadb)
 include(FetchContent)
 FetchContent_Declare(cadb
   GIT_REPOSITORY https://github.com/weenas/cadb.git
-  GIT_TAG v0.4.0)
+  GIT_TAG v0.4.1)
 FetchContent_MakeAvailable(cadb)
 target_link_libraries(app PRIVATE cadb::cadb)
 ```
@@ -44,7 +44,7 @@ Static builds define `CADB_STATIC` via the `.pc` Cflags automatically.
 ## Swift (Swift Package Manager)
 
 Add `https://github.com/weenas/cadb` as a package dependency (from
-`0.4.0`) and `import Cadb`. The root `Package.swift` compiles the C core
+`0.4.1`) and `import Cadb`. The root `Package.swift` compiles the C core
 directly and exposes a type-safe async wrapper. The optional pairing
 module is not included. See `bindings/swift/README.md`.
 
@@ -54,7 +54,7 @@ Published to Maven Central from v0.4.0 by the release workflow
 (signed with the project GPG key):
 
 ```kotlin
-dependencies { implementation("com.weenas:cadb-android:0.4.0") }
+dependencies { implementation("com.weenas:cadb-android:0.4.1") }
 ```
 
 See `bindings/kotlin/README.md`.

@@ -50,11 +50,16 @@ module is not included. See `bindings/swift/README.md`.
 
 ## Kotlin/Android (Maven)
 
-Published to Maven Central from v0.4.0 by the release workflow
-(signed with the project GPG key):
+Published to Maven Central by the release workflow, signed with the
+project GPG key (first release: v0.4.1; artifact page:
+<https://central.sonatype.com/artifact/com.weenas/cadb-android>).
+Make sure `mavenCentral()` is among your repositories, then:
 
 ```kotlin
-dependencies { implementation("com.weenas:cadb-android:0.4.1") }
+// build.gradle.kts
+dependencies {
+    implementation("com.weenas:cadb-android:0.4.1")
+}
 ```
 
 See `bindings/kotlin/README.md`.

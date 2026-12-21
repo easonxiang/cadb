@@ -8,7 +8,7 @@ mirrors the Swift binding surface.
 
 ## Use
 
-Published to Maven Central from v0.4.0 (`com.weenas:cadb-android`),
+Published to Maven Central since v0.4.1 (`com.weenas:cadb-android`),
 signed by the release workflow. To build from source or publish to
 your local Maven repository instead:
 
@@ -16,6 +16,8 @@ your local Maven repository instead:
 cd bindings/kotlin
 ./gradlew :cadb-android:publishToMavenLocal
 ```
+
+With `mavenCentral()` in your repositories:
 
 ```kotlin
 // build.gradle.kts

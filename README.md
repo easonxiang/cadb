@@ -8,6 +8,7 @@
   <a href="https://github.com/weenas/cadb/actions/workflows/ci.yml"><img src="https://github.com/weenas/cadb/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/weenas/cadb/releases"><img src="https://img.shields.io/github/v/release/weenas/cadb" alt="Release"></a>
   <a href="https://github.com/weenas/cadb/releases"><img src="https://img.shields.io/github/downloads/weenas/cadb/total" alt="Downloads"></a>
+  <a href="https://central.sonatype.com/artifact/com.weenas/cadb-android"><img src="https://img.shields.io/maven-central/v/com.weenas/cadb-android" alt="Maven Central"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/weenas/cadb" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/C-11-blue" alt="C11">
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20Android%20%7C%20iOS-lightgrey" alt="Platforms">
@@ -58,9 +59,17 @@ The Android library in `bindings/kotlin` builds the same C core into an
 AAR via `externalNativeBuild` CMake with a thin JNI shim, and exposes a
 coroutines API mirroring the Swift surface (connect, shell v2, SYNC
 push/pull/stat/list/remove, APK and split-APK install, TCP streams and
-single-connection port forwarding). Published to Maven Central from
-v0.4.0 as `com.weenas:cadb-android:0.4.1`. See
-[bindings/kotlin/README.md](bindings/kotlin/README.md).
+single-connection port forwarding). It is published to Maven Central
+(first release: v0.4.1). With `mavenCentral()` in your repositories:
+
+```kotlin
+// build.gradle.kts
+dependencies {
+    implementation("com.weenas:cadb-android:0.4.1")
+}
+```
+
+See [bindings/kotlin/README.md](bindings/kotlin/README.md).
 
 ### Python
 

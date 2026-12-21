@@ -55,17 +55,22 @@ does not match the CMake project version.
 
 ## Homebrew
 
-Published through the `weenas/homebrew-tap` tap (formula source:
-`packaging/homebrew/cadb.rb`):
+Distributed through the `weenas/homebrew-tap` tap (formula source of
+truth: `packaging/homebrew/cadb.rb`, currently pinned to the v0.4.0
+tag tarball). The formula builds the shared libraries and the `cadb`
+CLI from source, with OpenSSL 3 for RSA AUTH key support:
 
 ```sh
 brew install weenas/tap/cadb
+cadb --version
 brew test cadb
 ```
 
-After tagging a release, update the formula `url`/`sha256` to the tag
-tarball in this repository and in the tap, and run
-`brew audit --strict weenas/tap/cadb`. See
+After tagging a release, compute the tag tarball's `sha256`, update
+the formula `url`/`sha256` in this repository, copy it to
+`Formula/cadb.rb` in the tap, and verify with
+`brew audit --strict weenas/tap/cadb` and `brew test cadb`. The
+one-time tap creation steps and the full per-release procedure are in
 `packaging/homebrew/README.md`.
 
 ## Debian / Ubuntu (.deb, apt)
@@ -128,6 +133,7 @@ Before submitting upstream, replace the `SHA512` placeholder in
 3. The Release workflow creates the GitHub Release and attaches the
    ten archives, the two `.deb` packages, per-file `.sha256` files and
    `SHA256SUMS`; the Maven job publishes `com.weenas:cadb-android`.
-4. Update the Homebrew formula `url`/`sha256` (here and in the
-   `weenas/homebrew-tap` tap) and the vcpkg port version/`SHA512` for
-   the new release.
+4. Update the Homebrew formula `url`/`sha256` from the pushed tag
+   tarball (here and in the `weenas/homebrew-tap` tap; see
+   `packaging/homebrew/README.md`) and the vcpkg port
+   version/`SHA512` for the new release.

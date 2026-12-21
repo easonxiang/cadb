@@ -57,7 +57,8 @@ does not match the CMake project version.
 
 Distributed through the `weenas/homebrew-tap` tap (formula source of
 truth: `packaging/homebrew/cadb.rb`, currently pinned to the v0.4.0
-tag tarball). The formula builds the shared libraries and the `cadb`
+tag tarball; it stays on v0.4.0 until the v0.4.1 tag exists, then
+its `url`/`sha256` are updated per the procedure below). The formula builds the shared libraries and the `cadb`
 CLI from source, with OpenSSL 3 for RSA AUTH key support:
 
 ```sh
@@ -81,7 +82,7 @@ pairing module, and the `cadb` CLI under `/usr`), built by
 `packaging/debian/build-deb.sh` from the shared Linux install tree:
 
 ```sh
-sudo apt install ./cadb_0.4.0_amd64.deb
+sudo apt install ./cadb_0.4.1_amd64.deb
 cadb version
 ```
 

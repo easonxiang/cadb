@@ -878,6 +878,44 @@ int main(void)
     code = run_cli("nonsense");
     assert(code == 2);
 
+    /* Empty state: devices explains where state lives. */
+    code = run_cli("devices");
+    assert(code == 0);
+    expect_contains("List of devices attached");
+    expect_contains("no known devices");
+    expect_contains(state_path);
+
+    /* A state path that cannot be saved warns instead of silently
+     * leaving no default device. */
+    {
+        char blocker[512];
+        char bad_state[1024];
+        FILE *fp;
+        cadb_test_make_temp_path(blocker, sizeof(blocker),
+                                 "cadb-cli-blocker");
+        fp = fopen(blocker, "w");
+        assert(fp != NULL);
+        assert(fclose(fp) == 0);
+        (void)snprintf(bad_state, sizeof(bad_state), "%s/devices", blocker);
+#if defined(_WIN32)
+        assert(_putenv_s("CADB_STATE", bad_state) == 0);
+#else
+        assert(setenv("CADB_STATE", bad_state, 1) == 0);
+#endif
+        (void)snprintf(args, sizeof(args), "connect 127.0.0.1:%u",
+                       (unsigned int)server.port);
+        code = run_cli(args);
+        assert(code == 0);
+        expect_contains("cannot save the known-device list");
+        expect_contains(bad_state);
+#if defined(_WIN32)
+        assert(_putenv_s("CADB_STATE", state_path) == 0);
+#else
+        assert(setenv("CADB_STATE", state_path, 1) == 0);
+#endif
+        remove(blocker);
+    }
+
     /* connect / devices */
     (void)snprintf(args, sizeof(args), "connect 127.0.0.1:%u",
                    (unsigned int)server.port);
@@ -918,7 +956,8 @@ int main(void)
     assert(code == 0);
     expect_contains("disconnected");
 
-    /* Two online devices require -s. */
+    /* Two online devices: the most recently connected one is the
+     * default; -s still overrides. */
     {
         fake_adbd_t server2;
         fake_adbd_start(&server2);
@@ -927,8 +966,8 @@ int main(void)
         code = run_cli(args);
         assert(code == 0);
         code = run_cli("shell echo ambiguous");
-        assert(code == 1);
-        expect_contains("devices online");
+        assert(code == 0);
+        expect_contains("ambiguous");
         (void)snprintf(args, sizeof(args), "disconnect 127.0.0.1:%u",
                        (unsigned int)server2.port);
         code = run_cli(args);

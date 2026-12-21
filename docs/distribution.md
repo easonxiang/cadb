@@ -101,6 +101,15 @@ predates the Maven job (for example v0.4.0) without moving the tag.
 The GitHub Release also carries a `SHA256SUMS` file covering every
 attached archive; verify downloads with `sha256sum -c SHA256SUMS`.
 
+## PyPI (Python, not yet published)
+
+The Python binding (`bindings/python`, distribution name `cadb`) is
+not yet published to PyPI. Publishing is deferred until platform
+wheels bundling `libcadb` and trusted publishing are set up, so the
+first release under that name is not a pure-Python wheel that
+silently requires a system libcadb. Until then, install from a
+checkout as described in `bindings/python/README.md`.
+
 ## vcpkg (draft overlay port)
 
 `packaging/vcpkg/ports/cadb/` is a draft overlay port, not yet

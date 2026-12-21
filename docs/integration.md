@@ -1,6 +1,6 @@
 # Integrating libcadb {#integration}
 
-libcadb is consumed five ways. All of them use the same C core; pick the
+libcadb is consumed six ways. All of them use the same C core; pick the
 one that matches your build system. Pin an immutable release tag or full
 commit SHA (see [api-stability.md](api-stability.md); cadb is pre-1.0,
 so the API is not frozen yet and may change in minor releases).
@@ -58,6 +58,15 @@ dependencies { implementation("com.weenas:cadb-android:0.4.0") }
 ```
 
 See `bindings/kotlin/README.md`.
+
+## Python (ctypes)
+
+The binding in `bindings/python` is a pure-Python `ctypes` wrapper
+over the libcadb shared library, mirroring the Swift/Kotlin surface.
+It is not yet published to PyPI; install it from a checkout
+(`pip install -e bindings/python`) and point `CADB_LIBRARY` at a
+shared libcadb build (`-DBUILD_SHARED_LIBS=ON`), or install libcadb
+system-wide. See `bindings/python/README.md`.
 
 ## Prebuilt archives, Homebrew, vcpkg
 

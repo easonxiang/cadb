@@ -226,20 +226,32 @@ jobs:
       - name: Install gcovr
         run: pip install "gcovr==8.*"
 
-      # Baseline measured 2026-12-20 with the fake-adbd integration
-      # tests included: 84.3% lines, 99.4% functions (src/ only).
-      # Thresholds sit slightly below the baseline to absorb compiler
-      # version differences while still catching real regressions.
-      - name: Generate coverage report
+      # Baselines measured 2026-12-21 with the fake-adbd integration
+      # tests included: 83.1% lines / 99.4% functions for src/, and
+      # 73.4% lines / 87.5% functions for cli/ (main.c). Thresholds sit
+      # slightly below the baselines to absorb compiler version
+      # differences while still catching real regressions.
+      - name: Generate src/ coverage report
         run: |
           gcovr --root . --object-directory build \
             --filter 'src/' \
             --gcov-ignore-parse-errors=negative_hits.warn_once_per_file \
             --print-summary \
-            --txt coverage.txt \
-            --xml coverage.xml \
+            --txt coverage-src.txt \
+            --xml coverage-src.xml \
             --fail-under-line 82 \
             --fail-under-function 97
+
+      - name: Generate cli/ coverage report
+        run: |
+          gcovr --root . --object-directory build \
+            --filter 'cli/' \
+            --gcov-ignore-parse-errors=negative_hits.warn_once_per_file \
+            --print-summary \
+            --txt coverage-cli.txt \
+            --xml coverage-cli.xml \
+            --fail-under-line 71 \
+            --fail-under-function 85
 
       - name: Upload coverage report
         if: always()
@@ -247,8 +259,10 @@ jobs:
         with:
           name: coverage-report
           path: |
-            coverage.txt
-            coverage.xml
+            coverage-src.txt
+            coverage-cli.txt
+            coverage-src.xml
+            coverage-cli.xml
           if-no-files-found: ignore
 
   swift:

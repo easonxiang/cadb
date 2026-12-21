@@ -4,6 +4,17 @@
   <img src="web/branding/cadb-logo-dark.svg" alt="cadb — C11 ADB client library" width="192">
 </p>
 
+<p align="center">
+  <a href="https://github.com/weenas/cadb/actions/workflows/ci.yml"><img src="https://github.com/weenas/cadb/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/weenas/cadb/releases"><img src="https://img.shields.io/github/v/release/weenas/cadb" alt="Release"></a>
+  <a href="https://github.com/weenas/cadb/releases"><img src="https://img.shields.io/github/downloads/weenas/cadb/total" alt="Downloads"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/weenas/cadb" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/C-11-blue" alt="C11">
+  <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20Android%20%7C%20iOS-lightgrey" alt="Platforms">
+  <img src="https://img.shields.io/badge/coverage-83%25%20src%20%2F%2073%25%20cli-brightgreen" alt="Coverage">
+  <a href="https://github.com/weenas/cadb/commits/main"><img src="https://img.shields.io/github/last-commit/weenas/cadb" alt="Last commit"></a>
+</p>
+
 ## Embed ADB directly into your app.
 
 A lightweight, dependency-free C11 library that connects directly to Android devices over ADB TCP — without bundling the `adb` executable or running a host ADB Server.

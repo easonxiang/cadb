@@ -40,7 +40,7 @@ flowchart LR
 - **Build complete device workflows** — Shell v2, tar-streaming and resumable file/directory transfer with SYNC fallback and stat/list, APK and split APK (install-multiple) install, installed-app queries, app uninstall/enable/disable, device queries, key events, text input, and single-connection TCP port forwarding are available through one C ABI.
 - **Own timeouts and cancellation** — network operations accept timeouts and a thread-safe cancellation token; transports are injectable for platform integration and tests.
 
-Use cadb from **C/C++, Swift/Objective-C, Android JNI, Flutter/Dart FFI, React Native native modules, Rust, or Python**. Swift and Kotlin/Android have official bindings (see below); the other language examples include the required bridge/FFI layer and are integration starting points, not zero-setup bindings.
+Use cadb from **C/C++, Swift/Objective-C, Android JNI, Flutter/Dart FFI, React Native native modules, Rust, or Python**. Swift, Kotlin/Android, and Python have official bindings (see below); the other language examples include the required bridge/FFI layer and are integration starting points, not zero-setup bindings.
 
 ### Swift (Swift Package Manager)
 
@@ -61,6 +61,16 @@ push/pull/stat/list/remove, APK and split-APK install, TCP streams and
 single-connection port forwarding). Published to Maven Central from
 v0.4.0 as `com.weenas:cadb-android:0.4.0`. See
 [bindings/kotlin/README.md](bindings/kotlin/README.md).
+
+### Python
+
+The Python binding in `bindings/python` is a thin, typed `ctypes`
+wrapper over the libcadb shared library (standard library only),
+mirroring the Swift/Kotlin surface: connect, shell v2, exec, SYNC
+push/pull/stat/list/remove, and APK and split-APK install, with
+progress handlers and cancellation tokens. It is not yet published to
+PyPI; install it from a checkout and point `CADB_LIBRARY` at a shared
+libcadb build. See [bindings/python/README.md](bindings/python/README.md).
 
 ### Command line tool
 
@@ -203,7 +213,8 @@ cadb/
 ├── README.md
 ├── bindings/
 │   ├── swift/                  # Official Swift async binding + tests
-│   └── kotlin/                 # Official Kotlin/Android AAR binding + tests
+│   ├── kotlin/                 # Official Kotlin/Android AAR binding + tests
+│   └── python/                 # Official Python ctypes binding + tests
 ├── cmake/
 │   ├── cadb.pc.in
 │   ├── cadb-pairing.pc.in
@@ -260,8 +271,8 @@ integration test that runs the public API over real loopback sockets
 (AUTH, shell/exec, SYNC push/pull/stat/list, APK and split-APK install,
 TCP forwarding, concurrent streams, and error injection). CI also runs
 a coverage job (`-DCADB_COVERAGE=ON`, gcovr) with line/function
-thresholds, Windows MSVC static/shared builds, and the Swift and
-Kotlin/Android binding builds.
+thresholds, Windows MSVC static/shared builds, and the Swift,
+Kotlin/Android, and Python binding builds.
 
 CI tests run against mocks and a fake `adbd`. Before a release, also
 run the real-device suite against a physical TV (CI only compiles it, never runs it):

@@ -20,7 +20,7 @@ cd bindings/kotlin
 ```kotlin
 // build.gradle.kts
 dependencies {
-    implementation("com.weenas:cadb-android:0.4.0")
+    implementation("com.weenas:cadb-android:0.4.1")
 }
 ```
 

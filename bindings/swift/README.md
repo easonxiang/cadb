@@ -8,7 +8,7 @@ the Swift wrapper (`Cadb`) and its tests.
 ## Use
 
 Add `https://github.com/weenas/cadb` as a package dependency (from version
-0.4.0) and import the `Cadb` product:
+0.4.1) and import the `Cadb` product:
 
 ```swift
 import Cadb

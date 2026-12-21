@@ -57,7 +57,8 @@ does not match the CMake project version.
 
 Distributed through the `weenas/homebrew-tap` tap (formula source of
 truth: `packaging/homebrew/cadb.rb`, currently pinned to the v0.4.0
-tag tarball). The formula builds the shared libraries and the `cadb`
+tag tarball; it stays on v0.4.0 until the v0.4.1 tag exists, then
+its `url`/`sha256` are updated per the procedure below). The formula builds the shared libraries and the `cadb`
 CLI from source, with OpenSSL 3 for RSA AUTH key support:
 
 ```sh
@@ -81,7 +82,7 @@ pairing module, and the `cadb` CLI under `/usr`), built by
 `packaging/debian/build-deb.sh` from the shared Linux install tree:
 
 ```sh
-sudo apt install ./cadb_0.4.0_amd64.deb
+sudo apt install ./cadb_0.4.1_amd64.deb
 cadb version
 ```
 
@@ -90,7 +91,7 @@ GitHub Release (verify it against the release `SHA256SUMS`).
 
 ## Maven Central (Kotlin/Android)
 
-`com.weenas:cadb-android` is published to Maven Central by the release
+`com.weenas:cadb-android` (first published release: 0.4.1; consumers add `implementation("com.weenas:cadb-android:0.4.1")` with the `mavenCentral()` repository) is published to Maven Central by the release
 workflow on every `vX.Y.Z` tag, signed with the project GPG key
 (secrets `MAVEN_CENTRAL_USERNAME`/`MAVEN_CENTRAL_PASSWORD`,
 `GPG_PRIVATE_KEY`/`GPG_PASSPHRASE`), via the Central Portal staging

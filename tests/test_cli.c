@@ -173,6 +173,7 @@ typedef struct fake_stream {
     uint32_t remote_id;
     int is_sync;
     int is_tcp;
+    int is_pty;
     uint8_t *sync_buffer;
     size_t sync_length;
     size_t sync_capacity;
@@ -191,6 +192,7 @@ typedef struct fake_adbd {
     fake_stream_t streams[FAKE_MAX_STREAMS];
     uint32_t next_remote_id;
     unsigned connections;
+    int pty_window_seen;
     char last_install[512];
 } fake_adbd_t;
 
@@ -380,6 +382,14 @@ static int handle_open(fake_adbd_t *server, sock_t sock, uint32_t local_id,
     remote_id = stream->remote_id;
     if (!send_packet(sock, CADB_CMD_OKAY, remote_id, local_id, NULL, 0u)) {
         return 0;
+    }
+    if (strncmp(service, "shell,v2,pty", 12u) == 0) {
+        uint8_t records[256];
+        size_t length = append_v2(records, 0u, CADB_SHELL_V2_STDOUT,
+                                  "pty-ready\n");
+        stream->is_pty = 1;
+        return send_stream_data(sock, remote_id, local_id, records, length,
+                                0);
     }
     if (strncmp(service, "shell,v2:", 9u) == 0) {
         return handle_shell_v2(server, sock, remote_id, local_id,
@@ -601,6 +611,63 @@ static void serve_connection(fake_adbd_t *server, sock_t conn)
                               &stream->sync_capacity, payload,
                               packet.payload_length);
                 serving = handle_sync(server, conn, stream);
+            } else if (serving && stream->is_pty) {
+                buffer_append(&stream->sync_buffer, &stream->sync_length,
+                              &stream->sync_capacity, payload,
+                              packet.payload_length);
+                while (serving && stream->sync_length >= 5u) {
+                    uint8_t id = stream->sync_buffer[0];
+                    uint32_t length = load_le32(stream->sync_buffer + 1u);
+                    uint8_t *body = stream->sync_buffer + 5u;
+                    int wants_exit = 0;
+                    if (stream->sync_length < 5u + (size_t)length) {
+                        break;
+                    }
+                    if (id == 5u) {
+                        server->pty_window_seen = 1;
+                    } else if (id == 0u && length > 0u) {
+                        uint8_t records[1024];
+                        size_t out_length = 0u;
+                        char text[512];
+                        size_t take = length < sizeof(text) - 1u
+                                          ? (size_t)length
+                                          : sizeof(text) - 1u;
+                        memcpy(text, body, take);
+                        text[take] = '\0';
+                        wants_exit = strstr(text, "exit") != NULL;
+                        out_length = append_v2(records, out_length,
+                                               CADB_SHELL_V2_STDOUT, text);
+                        if (wants_exit) {
+                            records[out_length] =
+                                (uint8_t)CADB_SHELL_V2_EXIT;
+                            store_le32(records + out_length + 1u, 1u);
+                            records[out_length + 5u] = 0u;
+                            out_length += 6u;
+                        }
+                        serving = send_stream_data(
+                            conn, stream->remote_id, stream->local_id,
+                            records, out_length, wants_exit);
+                    } else if (id == 4u) {
+                        uint8_t records[16];
+                        size_t out_length = 0u;
+                        records[out_length] = (uint8_t)CADB_SHELL_V2_EXIT;
+                        store_le32(records + out_length + 1u, 1u);
+                        records[out_length + 5u] = 0u;
+                        out_length += 6u;
+                        serving = send_stream_data(
+                            conn, stream->remote_id, stream->local_id,
+                            records, out_length, 1);
+                    }
+                    if (stream->sync_length >= 5u + (size_t)length) {
+                        memmove(stream->sync_buffer,
+                                stream->sync_buffer + 5u + length,
+                                stream->sync_length - 5u - length);
+                        stream->sync_length -= 5u + (size_t)length;
+                    }
+                    if (wants_exit || id == 4u) {
+                        break;
+                    }
+                }
             } else if (serving && stream->is_tcp) {
                 uint8_t reply[512];
                 size_t take = packet.payload_length < sizeof(reply) - 5u
@@ -781,7 +848,21 @@ int main(void)
     char apk_path[512];
     char split_path[512];
     int code;
+    char state_path[512];
+    char input_path[512];
 
+    cadb_test_make_temp_path(state_path, sizeof(state_path),
+                             "cadb-cli-state");
+    remove(state_path);
+#if defined(_WIN32)
+    assert(_putenv_s("CADB_STATE", state_path) == 0);
+    assert(_putenv_s("CADB_HOST", "") == 0);
+    assert(_putenv_s("CADB_PORT", "") == 0);
+#else
+    assert(setenv("CADB_STATE", state_path, 1) == 0);
+    assert(setenv("CADB_HOST", "", 1) == 0);
+    assert(setenv("CADB_PORT", "", 1) == 0);
+#endif
     fake_adbd_start(&server);
 
     /* version / help / usage / pair placeholder: no device needed. */
@@ -809,6 +890,91 @@ int main(void)
     code = run_cli(args);
     assert(code == 0);
     expect_contains("device");
+
+    /* devices lists known devices without -s; the single known
+     * device becomes the default for other commands. */
+    code = run_cli("devices");
+    assert(code == 0);
+    expect_contains("List of devices attached");
+    expect_contains("FakeTV");
+    code = run_cli("shell echo default-device");
+    assert(code == 0);
+    expect_contains("default-device");
+
+    /* An offline known device does not block default selection. */
+    {
+        FILE *fp = fopen(state_path, "a");
+        assert(fp != NULL);
+        assert(fputs("127.0.0.1 1\n", fp) >= 0);
+        assert(fclose(fp) == 0);
+    }
+    code = run_cli("devices");
+    assert(code == 0);
+    expect_contains("offline");
+    code = run_cli("shell echo still-default");
+    assert(code == 0);
+    expect_contains("still-default");
+    code = run_cli("disconnect 127.0.0.1:1");
+    assert(code == 0);
+    expect_contains("disconnected");
+
+    /* Two online devices require -s. */
+    {
+        fake_adbd_t server2;
+        fake_adbd_start(&server2);
+        (void)snprintf(args, sizeof(args), "connect 127.0.0.1:%u",
+                       (unsigned int)server2.port);
+        code = run_cli(args);
+        assert(code == 0);
+        code = run_cli("shell echo ambiguous");
+        assert(code == 1);
+        expect_contains("devices online");
+        (void)snprintf(args, sizeof(args), "disconnect 127.0.0.1:%u",
+                       (unsigned int)server2.port);
+        code = run_cli(args);
+        assert(code == 0);
+        fake_adbd_stop(&server2);
+    }
+
+    /* Interactive PTY shell (forced; stdin is a redirected file). */
+    cadb_test_make_temp_path(input_path, sizeof(input_path),
+                             "cadb-cli-pty-input");
+    {
+        FILE *fp = fopen(input_path, "wb");
+        assert(fp != NULL);
+        assert(fputs("hello-pty\nexit\n", fp) >= 0);
+        assert(fclose(fp) == 0);
+    }
+#if defined(_WIN32)
+    assert(_putenv_s("CADB_FORCE_PTY", "1") == 0);
+#else
+    assert(setenv("CADB_FORCE_PTY", "1", 1) == 0);
+#endif
+    (void)snprintf(args, sizeof(args), "shell < %s", input_path);
+    code = run_cli(args);
+    assert(code == 0);
+    expect_contains("pty-ready");
+    expect_contains("hello-pty");
+    assert(server.pty_window_seen);
+#if defined(_WIN32)
+    assert(_putenv_s("CADB_FORCE_PTY", "") == 0);
+#else
+    assert(unsetenv("CADB_FORCE_PTY") == 0);
+#endif
+    remove(input_path);
+
+    /* disconnect forgets the device; no default remains. */
+    (void)snprintf(args, sizeof(args), "disconnect 127.0.0.1:%u",
+                   (unsigned int)server.port);
+    code = run_cli(args);
+    assert(code == 0);
+    code = run_cli("shell echo nobody-home");
+    assert(code == 1);
+    expect_contains("no device known");
+    (void)snprintf(args, sizeof(args), "connect 127.0.0.1:%u",
+                   (unsigned int)server.port);
+    code = run_cli(args);
+    assert(code == 0);
 
     /* shell: stdout, stderr and exit-code propagation */
     (void)snprintf(args, sizeof(args), "-s 127.0.0.1:%u shell echo hello-cli",
@@ -969,7 +1135,11 @@ int main(void)
         assert(job.exit_code == 0);
     }
 
+    code = run_cli("disconnect");
+    assert(code == 0);
+    expect_contains("disconnected all");
     fake_adbd_stop(&server);
+    remove(state_path);
     remove(local_path);
     remove(pulled_path);
     remove(apk_path);

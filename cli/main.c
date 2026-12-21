@@ -11,6 +11,9 @@
 #if !defined(_WIN32)
 #define _POSIX_C_SOURCE 200809L
 #endif
+#if defined(__APPLE__)
+#define _DARWIN_C_SOURCE 1
+#endif
 
 #include "cadb/cadb.h"
 
@@ -19,6 +22,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -27,6 +31,8 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include <direct.h>
+#include <io.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
 typedef SOCKET cli_sock_t;
@@ -34,12 +40,17 @@ typedef SOCKET cli_sock_t;
 #else
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <pthread.h>
+#include <sys/ioctl.h>
 #include <sys/select.h>
 #include <sys/socket.h>
+#include <termios.h>
 #include <unistd.h>
 typedef int cli_sock_t;
 #define CLI_SOCK_INVALID (-1)
 #endif
+#include <sys/stat.h>
+#include <sys/types.h>
 
 #ifdef CADB_CLI_HAVE_OPENSSL
 #include <openssl/bio.h>
@@ -64,8 +75,20 @@ typedef struct cli_options {
     char host[256];
     uint16_t port;
     uint32_t timeout_ms;
-    const char *key_path; /* explicit --key, or NULL */
+    uint32_t io_timeout_ms; /* 0 = use timeout_ms for stream I/O */
+    const char *key_path;   /* explicit --key, or NULL */
+    int explicit_host;      /* -s/-H/$CADB_HOST given */
+    int explicit_port;      /* -s/-P/$CADB_PORT given */
+    int quiet;              /* suppress connect errors (probing) */
+    int register_device;    /* remember endpoint after a good handshake */
 } cli_options_t;
+
+#define CLI_MAX_DEVICES 64u
+
+typedef struct cli_device {
+    char host[256];
+    uint16_t port;
+} cli_device_t;
 
 typedef struct cli_session {
     cadb_net_t *net;
@@ -197,6 +220,150 @@ static char *join_args(int argc, char **argv, int first)
     }
     joined[offset] = '\0';
     return joined;
+}
+
+/* ------------------------------------------------------------------ */
+/* Known-device state (~/.cadb/devices, $CADB_STATE overrides)         */
+/* ------------------------------------------------------------------ */
+
+static int cli_state_path(char *out, size_t capacity)
+{
+    const char *state = getenv("CADB_STATE");
+    const char *home;
+    int written;
+
+    if (state != NULL && *state != '\0') {
+        written = snprintf(out, capacity, "%s", state);
+        return written >= 0 && (size_t)written < capacity;
+    }
+    home = getenv("HOME");
+#if defined(_WIN32)
+    if (home == NULL || *home == '\0') {
+        home = getenv("USERPROFILE");
+    }
+    written = home == NULL
+                  ? -1
+                  : snprintf(out, capacity, "%s\\.cadb\\devices", home);
+#else
+    written = home == NULL
+                  ? -1
+                  : snprintf(out, capacity, "%s/.cadb/devices", home);
+#endif
+    return written >= 0 && (size_t)written < capacity;
+}
+
+static size_t cli_load_devices(cli_device_t *devices, size_t capacity)
+{
+    char path[1024];
+    char line[512];
+    FILE *fp;
+    size_t count = 0u;
+
+    if (!cli_state_path(path, sizeof(path))) {
+        return 0u;
+    }
+    fp = fopen(path, "r");
+    if (fp == NULL) {
+        return 0u;
+    }
+    while (count < capacity && fgets(line, sizeof(line), fp) != NULL) {
+        char host[256];
+        unsigned int port = 0u;
+        size_t i;
+        int duplicate = 0;
+
+        if (sscanf(line, "%255s %u", host, &port) != 2 || port == 0u ||
+            port > 65535u) {
+            continue;
+        }
+        for (i = 0u; i < count; ++i) {
+            if (strcmp(devices[i].host, host) == 0 &&
+                devices[i].port == (uint16_t)port) {
+                duplicate = 1;
+                break;
+            }
+        }
+        if (!duplicate) {
+            memcpy(devices[count].host, host, strlen(host) + 1u);
+            devices[count].port = (uint16_t)port;
+            count++;
+        }
+    }
+    fclose(fp);
+    return count;
+}
+
+static void cli_mkdir_parent(const char *path)
+{
+    char dir[1024];
+    size_t length = strlen(path);
+    size_t i;
+
+    if (length >= sizeof(dir)) {
+        return;
+    }
+    memcpy(dir, path, length + 1u);
+    for (i = 1u; i < length; ++i) {
+        if (dir[i] == '/' || dir[i] == '\\') {
+            dir[i] = '\0';
+#if defined(_WIN32)
+            (void)_mkdir(dir);
+#else
+            (void)mkdir(dir, 0700);
+#endif
+            dir[i] = path[i];
+        }
+    }
+}
+
+static int cli_save_devices(const cli_device_t *devices, size_t count)
+{
+    char path[1024];
+    FILE *fp;
+    size_t i;
+
+    if (!cli_state_path(path, sizeof(path))) {
+        return 0;
+    }
+    cli_mkdir_parent(path);
+    fp = fopen(path, "w");
+    if (fp == NULL) {
+        return 0;
+    }
+    for (i = 0u; i < count; ++i) {
+        fprintf(fp, "%s %u\n", devices[i].host,
+                (unsigned int)devices[i].port);
+    }
+    return fclose(fp) == 0;
+}
+
+static void cli_remember_device(const char *host, uint16_t port)
+{
+    cli_device_t devices[CLI_MAX_DEVICES];
+    size_t count = cli_load_devices(devices, CLI_MAX_DEVICES);
+    size_t i;
+
+    for (i = 0u; i < count; ++i) {
+        if (strcmp(devices[i].host, host) == 0 && devices[i].port == port) {
+            return;
+        }
+    }
+    if (count >= CLI_MAX_DEVICES) {
+        return;
+    }
+    memcpy(devices[count].host, host, strlen(host) + 1u);
+    devices[count].port = port;
+    (void)cli_save_devices(devices, count + 1u);
+}
+
+static void cli_format_endpoint(const char *host, uint16_t port, char *out,
+                                size_t capacity)
+{
+    if (strchr(host, ':') != NULL) {
+        (void)snprintf(out, capacity, "[%s]:%u", host, (unsigned int)port);
+    } else {
+        (void)snprintf(out, capacity, "%s:%u", host, (unsigned int)port);
+    }
 }
 
 static cadb_err_t cli_progress(void *context, const cadb_progress_t *progress)
@@ -414,7 +581,8 @@ static int cli_session_open(const cli_options_t *options,
 
     err = cadb_cancel_create(&session->cancel);
     if (err != CADB_OK) {
-        return cli_error(err, "create cancellation token");
+        return options->quiet ? CLI_EXIT_ERROR
+                              : cli_error(err, "create cancellation token");
     }
     g_cancel = session->cancel;
     (void)signal(SIGINT, cli_signal_handler);
@@ -441,21 +609,26 @@ static int cli_session_open(const cli_options_t *options,
     err = cadb_net_create(&net_config, &session->net);
     if (err != CADB_OK) {
         cli_session_close(session);
-        return cli_error(err, "create transport");
+        return options->quiet ? CLI_EXIT_ERROR
+                              : cli_error(err, "create transport");
     }
     memcpy(endpoint.host, options->host, strlen(options->host) + 1u);
     endpoint.port = options->port;
     err = cadb_net_connect(session->net, &endpoint, options->timeout_ms,
                            session->cancel, &session->socket_handle);
     if (err != CADB_OK) {
-        fprintf(stderr, "cadb: cannot connect to %s:%u\n", options->host,
-                (unsigned int)options->port);
+        if (!options->quiet) {
+            fprintf(stderr, "cadb: cannot connect to %s:%u\n", options->host,
+                    (unsigned int)options->port);
+        }
         cli_session_close(session);
-        return cli_error(err, "connect");
+        return options->quiet ? CLI_EXIT_ERROR : cli_error(err, "connect");
     }
     config.net = session->net;
     config.socket_handle = session->socket_handle;
-    config.timeout_ms = options->timeout_ms;
+    config.timeout_ms = options->io_timeout_ms != 0u
+                            ? options->io_timeout_ms
+                            : options->timeout_ms;
     config.auth_timeout_ms = CLI_AUTH_TIMEOUT_MS;
 #ifdef CADB_CLI_HAVE_OPENSSL
     if (session->key != NULL) {
@@ -470,7 +643,11 @@ static int cli_session_open(const cli_options_t *options,
     }
     if (err != CADB_OK) {
         cli_session_close(session);
-        return cli_error(err, "ADB handshake");
+        return options->quiet ? CLI_EXIT_ERROR
+                              : cli_error(err, "ADB handshake");
+    }
+    if (options->register_device) {
+        cli_remember_device(options->host, options->port);
     }
     return CLI_EXIT_OK;
 }
@@ -502,6 +679,110 @@ static int cli_make_runner(cli_session_t *session, cadb_sync_t *sync,
     return CLI_EXIT_OK;
 }
 
+/* Probes one endpoint with a short, quiet handshake. Returns 1 when
+ * the device answered; copies its banner when banner_out is given. */
+static int cli_probe_device(const cli_options_t *options,
+                            const cli_device_t *device, char *banner_out,
+                            size_t banner_capacity)
+{
+    cli_options_t probe = *options;
+    cli_session_t session;
+    int result;
+
+    memcpy(probe.host, device->host, strlen(device->host) + 1u);
+    probe.port = device->port;
+    if (probe.timeout_ms > 2000u) {
+        probe.timeout_ms = 2000u;
+    }
+    probe.io_timeout_ms = 0u;
+    probe.quiet = 1;
+    probe.register_device = 0;
+    result = cli_session_open(&probe, &session);
+    if (result != CLI_EXIT_OK) {
+        return 0;
+    }
+    if (banner_out != NULL && banner_capacity > 0u) {
+        (void)snprintf(banner_out, banner_capacity, "%s",
+                       cadb_get_peer_banner(session.adb));
+    }
+    cli_session_close(&session);
+    return 1;
+}
+
+/* adb-style default device selection: an explicit -s/-H/$CADB_HOST
+ * wins; otherwise the single known device is used, or the single
+ * online one when several are known. */
+static int cli_resolve_device(cli_options_t *options)
+{
+    cli_device_t devices[CLI_MAX_DEVICES];
+    size_t count;
+    size_t i;
+    size_t online_count = 0u;
+    cli_device_t online;
+
+    if (options->explicit_host) {
+        return CLI_EXIT_OK;
+    }
+    count = cli_load_devices(devices, CLI_MAX_DEVICES);
+    if (count == 0u) {
+        fprintf(stderr,
+                "cadb: no device known; run `cadb connect <host[:port]>` "
+                "first, or pass -s <host[:port]>.\n");
+        return CLI_EXIT_ERROR;
+    }
+    if (count == 1u) {
+        memcpy(options->host, devices[0].host,
+               strlen(devices[0].host) + 1u);
+        if (!options->explicit_port) {
+            options->port = devices[0].port;
+        }
+        return CLI_EXIT_OK;
+    }
+    memset(&online, 0, sizeof(online));
+    {
+        cli_device_t online_devices[CLI_MAX_DEVICES];
+        size_t online_index;
+
+        for (i = 0u; i < count; ++i) {
+            if (cli_probe_device(options, &devices[i], NULL, 0u)) {
+                online_devices[online_count++] = devices[i];
+            }
+        }
+        if (online_count == 1u) {
+            online = online_devices[0];
+        } else if (online_count > 1u) {
+            fprintf(stderr,
+                    "cadb: %u devices online; select one with -s "
+                    "<host[:port]>:\n",
+                    (unsigned int)online_count);
+            for (online_index = 0u; online_index < online_count;
+                 ++online_index) {
+                char endpoint[320];
+                cli_format_endpoint(online_devices[online_index].host,
+                                    online_devices[online_index].port,
+                                    endpoint, sizeof(endpoint));
+                fprintf(stderr, "  %s\n", endpoint);
+            }
+            return CLI_EXIT_ERROR;
+        }
+    }
+    if (online_count == 1u) {
+        memcpy(options->host, online.host, strlen(online.host) + 1u);
+        if (!options->explicit_port) {
+            options->port = online.port;
+        }
+        return CLI_EXIT_OK;
+    }
+    if (online_count == 0u) {
+        fprintf(stderr,
+                "cadb: none of the %u known devices is online; run "
+                "`cadb devices` or `cadb connect <host[:port]>`.\n",
+                (unsigned int)count);
+        return CLI_EXIT_ERROR;
+    }
+    return CLI_EXIT_ERROR;
+}
+
 /* ------------------------------------------------------------------ */
 /* Commands                                                            */
 /* ------------------------------------------------------------------ */
@@ -514,21 +795,25 @@ static void print_usage(FILE *out)
             "Usage: cadb [global options] <command> [arguments]\n"
             "\n"
             "Global options (before the command):\n"
-            "  -H, --host <host>     device host (default 127.0.0.1, "
-            "$CADB_HOST)\n"
+            "  -H, --host <host>     device host ($CADB_HOST; default: the\n"
+            "                        single known/online device)\n"
             "  -P, --port <port>     device port (default %u, $CADB_PORT)\n"
-            "  -s <host[:port]>      device endpoint, adb-style\n"
+            "  -s <host[:port]>      device endpoint, adb-style; only needed\n"
+            "                        when several devices are online\n"
             "      --timeout <ms>    per-operation timeout (default %u)\n"
             "      --key <path>      RSA AUTH key (default $CADB_KEY or\n"
             "                        ~/.android/adbkey when present)\n"
             "\n"
             "Commands:\n"
-            "  connect [host[:port]]     verify the ADB handshake\n"
+            "  connect [host[:port]]     verify the handshake and remember\n"
+            "                            the device as a default candidate\n"
+            "  disconnect [host[:port]]  forget one known device, or all\n"
             "  pair [host[:port]] [code] wireless pairing (not yet "
             "supported)\n"
-            "  devices [--subnet <a.b.c>] list reachable devices\n"
+            "  devices [--subnet <a.b.c>] list known devices and their\n"
+            "                            status; --subnet scans and remembers\n"
             "  shell [command...]        run a shell v2 command, or an\n"
-            "                            interactive line shell without one\n"
+            "                            interactive PTY shell without one\n"
             "  exec <service>            run a raw ADB service, print output\n"
             "  push <local> <remote> [--mode <octal>] [--tar|--sync]\n"
             "                        [--resume]  file or directory tree\n"
@@ -559,10 +844,19 @@ static int cmd_connect(const cli_options_t *options, int argc, char **argv,
         print_usage(stderr);
         return CLI_EXIT_USAGE;
     }
-    if (argc - first == 1 && !parse_endpoint(argv[first], &target)) {
-        fprintf(stderr, "cadb: invalid endpoint: %s\n", argv[first]);
-        return CLI_EXIT_USAGE;
+    if (argc - first == 1) {
+        if (!parse_endpoint(argv[first], &target)) {
+            fprintf(stderr, "cadb: invalid endpoint: %s\n", argv[first]);
+            return CLI_EXIT_USAGE;
+        }
+        target.explicit_host = 1;
+    } else {
+        result = cli_resolve_device(&target);
+        if (result != CLI_EXIT_OK) {
+            return result;
+        }
     }
+    target.register_device = 1;
     result = cli_session_open(&target, &session);
     if (result != CLI_EXIT_OK) {
         return result;
@@ -572,6 +866,71 @@ static int cmd_connect(const cli_options_t *options, int argc, char **argv,
     printf("max_payload: %u\n", (unsigned int)cadb_get_max_payload(session.adb));
     cli_session_close(&session);
     return CLI_EXIT_OK;
+}
+
+
+static int cmd_disconnect(const cli_options_t *options, int argc, char **argv,
+                          int first)
+{
+    cli_device_t devices[CLI_MAX_DEVICES];
+    size_t count;
+    size_t kept = 0u;
+    size_t i;
+
+    (void)options;
+    if (argc - first > 1) {
+        print_usage(stderr);
+        return CLI_EXIT_USAGE;
+    }
+    count = cli_load_devices(devices, CLI_MAX_DEVICES);
+    if (argc - first == 0) {
+        if (!cli_save_devices(devices, 0u)) {
+            fprintf(stderr, "cadb: cannot update the known-device list\n");
+            return CLI_EXIT_ERROR;
+        }
+        printf("disconnected all devices\n");
+        return CLI_EXIT_OK;
+    }
+    {
+        cli_options_t target;
+        int has_port;
+        char endpoint[320];
+
+        memset(&target, 0, sizeof(target));
+        target.port = (uint16_t)CADB_DEFAULT_PORT;
+        if (!parse_endpoint(argv[first], &target)) {
+            fprintf(stderr, "cadb: invalid endpoint: %s\n", argv[first]);
+            return CLI_EXIT_USAGE;
+        }
+        has_port = strchr(argv[first], ':') != NULL &&
+                   strchr(argv[first], ':') ==
+                       strrchr(argv[first], ':');
+        if (argv[first][0] == '[') {
+            const char *close_bracket = strchr(argv[first], ']');
+            has_port = close_bracket != NULL && close_bracket[1] == ':';
+        }
+        for (i = 0u; i < count; ++i) {
+            int match = strcmp(devices[i].host, target.host) == 0 &&
+                        (!has_port || devices[i].port == target.port);
+            if (!match) {
+                devices[kept++] = devices[i];
+            }
+        }
+        if (kept == count) {
+            fprintf(stderr, "cadb: no such known device: %s\n", argv[first]);
+            return CLI_EXIT_ERROR;
+        }
+        if (!cli_save_devices(devices, kept)) {
+            fprintf(stderr, "cadb: cannot update the known-device list\n");
+            return CLI_EXIT_ERROR;
+        }
+        cli_format_endpoint(target.host,
+                            has_port ? target.port
+                                     : (uint16_t)CADB_DEFAULT_PORT,
+                            endpoint, sizeof(endpoint));
+        printf("disconnected %s\n", has_port ? endpoint : target.host);
+        return CLI_EXIT_OK;
+    }
 }
 
 static int cmd_pair(const cli_options_t *options, int argc, char **argv,
@@ -590,13 +949,26 @@ static int cmd_pair(const cli_options_t *options, int argc, char **argv,
     return CLI_EXIT_NOT_SUPPORTED;
 }
 
+typedef struct cli_scan {
+    cli_device_t found[CLI_MAX_DEVICES];
+    size_t count;
+} cli_scan_t;
+
 static cadb_err_t device_found(void *context, const cadb_device_info_t *device)
 {
-    unsigned *count = (unsigned *)context;
-    printf("%s:%u\tdevice\n", device->endpoint.host,
-           (unsigned int)device->endpoint.port);
+    cli_scan_t *scan = (cli_scan_t *)context;
+    char endpoint[320];
+
+    cli_format_endpoint(device->endpoint.host, device->endpoint.port,
+                        endpoint, sizeof(endpoint));
+    printf("%s\tdevice\n", endpoint);
     fflush(stdout);
-    (*count)++;
+    if (scan->count < CLI_MAX_DEVICES) {
+        memcpy(scan->found[scan->count].host, device->endpoint.host,
+               strlen(device->endpoint.host) + 1u);
+        scan->found[scan->count].port = device->endpoint.port;
+        scan->count++;
+    }
     return CADB_OK;
 }
 
@@ -614,19 +986,45 @@ static int cmd_devices(const cli_options_t *options, int argc, char **argv,
             return CLI_EXIT_USAGE;
         }
     }
+    printf("List of devices attached\n");
     if (subnet == NULL) {
-        /* No scan range: report the configured endpoint only. */
-        cli_session_t session;
-        int result = cli_session_open(options, &session);
-        if (result != CLI_EXIT_OK) {
-            printf("%s:%u\toffline\n", options->host,
-                   (unsigned int)options->port);
-            return result;
+        cli_device_t devices[CLI_MAX_DEVICES];
+        size_t count = cli_load_devices(devices, CLI_MAX_DEVICES);
+        size_t index;
+
+        if (options->explicit_host) {
+            int known = 0;
+            for (index = 0u; index < count; ++index) {
+                if (strcmp(devices[index].host, options->host) == 0 &&
+                    devices[index].port == options->port) {
+                    known = 1;
+                    break;
+                }
+            }
+            if (!known && count < CLI_MAX_DEVICES) {
+                memcpy(devices[count].host, options->host,
+                       strlen(options->host) + 1u);
+                devices[count].port = options->port;
+                count++;
+            }
         }
-        printf("%s:%u\tdevice\t%s\n", options->host,
-               (unsigned int)options->port,
-               cadb_get_peer_banner(session.adb));
-        cli_session_close(&session);
+        for (index = 0u; index < count; ++index) {
+            char endpoint[320];
+            char banner[512];
+            int online;
+
+            banner[0] = '\0';
+            online = cli_probe_device(options, &devices[index], banner,
+                                      sizeof(banner));
+            cli_format_endpoint(devices[index].host, devices[index].port,
+                                endpoint, sizeof(endpoint));
+            if (online) {
+                printf("%s\tdevice\t%s\n", endpoint, banner);
+            } else {
+                printf("%s\toffline\n", endpoint);
+            }
+        }
+        fflush(stdout);
         return CLI_EXIT_OK;
     }
     {
@@ -634,9 +1032,10 @@ static int cmd_devices(const cli_options_t *options, int argc, char **argv,
         cadb_net_t *net = NULL;
         cadb_discovery_options_t discovery = {0};
         cadb_cancel_t *cancel = NULL;
-        unsigned count = 0u;
+        cli_scan_t scan;
         cadb_err_t err;
 
+        memset(&scan, 0, sizeof(scan));
         net_config.default_timeout_ms = 300u;
         err = cadb_net_create(&net_config, &net);
         if (err == CADB_OK) {
@@ -653,17 +1052,20 @@ static int cmd_devices(const cli_options_t *options, int argc, char **argv,
         discovery.last_host = 254u;
         discovery.port = options->port;
         discovery.timeout_ms = 300u;
-        err = cadb_discover_ipv4_range(net, &discovery,
-                                       device_found,
-                                       &count, cancel);
+        err = cadb_discover_ipv4_range(net, &discovery, device_found, &scan,
+                                       cancel);
         g_cancel = NULL;
         cadb_cancel_destroy(cancel);
         cadb_net_destroy(net);
         if (err != CADB_OK) {
             return cli_error(err, "discovery scan");
         }
-        fprintf(stderr, "%u device(s) with port %u open on %s.0/24\n", count,
-                (unsigned int)options->port, subnet);
+        for (i = 0; (size_t)i < scan.count; ++i) {
+            cli_remember_device(scan.found[i].host, scan.found[i].port);
+        }
+        fprintf(stderr, "%u device(s) with port %u open on %s.0/24\n",
+                (unsigned int)scan.count, (unsigned int)options->port,
+                subnet);
         return CLI_EXIT_OK;
     }
 }
@@ -712,12 +1114,397 @@ static int run_shell_command(cli_session_t *session, const char *command)
     return exit_code > 255 ? 255 : exit_code;
 }
 
+/* ---------------- interactive PTY shell ---------------- */
+
+static volatile int g_pty_winch;
+
+#if !defined(_WIN32)
+static void cli_winch_handler(int signo)
+{
+    (void)signo;
+    g_pty_winch = 1;
+}
+#endif
+
+static void cli_sleep_ms(unsigned int ms)
+{
+#if defined(_WIN32)
+    Sleep(ms);
+#else
+    struct timespec pause_time;
+    pause_time.tv_sec = (time_t)(ms / 1000u);
+    pause_time.tv_nsec = (long)(ms % 1000u) * 1000000L;
+    (void)nanosleep(&pause_time, NULL);
+#endif
+}
+
+typedef struct cli_pty {
+    cli_session_t *session;
+    cadb_stream_t *stream;
+    volatile int stop;
+} cli_pty_t;
+
+/* One shell v2 record. The stream permits a single in-flight
+ * operation, so writes retry while a read holds the stream; the PTY
+ * session uses a short I/O timeout so reads yield regularly. */
+static cadb_err_t cli_pty_write_record(cli_pty_t *pty, uint8_t id,
+                                       const uint8_t *payload, size_t length)
+{
+    uint8_t *record = (uint8_t *)malloc(5u + length);
+    cadb_err_t err;
+
+    if (record == NULL) {
+        return CADB_ERR_NO_MEMORY;
+    }
+    record[0] = id;
+    record[1] = (uint8_t)length;
+    record[2] = (uint8_t)(length >> 8);
+    record[3] = (uint8_t)(length >> 16);
+    record[4] = (uint8_t)(length >> 24);
+    if (length > 0u) {
+        memcpy(record + 5u, payload, length);
+    }
+    do {
+        err = cadb_stream_write(pty->stream, record, 5u + length,
+                                pty->session->cancel);
+        if (err == CADB_ERR_BUSY && !pty->stop) {
+            cli_sleep_ms(2u);
+        }
+    } while (err == CADB_ERR_BUSY && !pty->stop);
+    free(record);
+    return err;
+}
+
+static void cli_pty_send_window_size(cli_pty_t *pty)
+{
+    unsigned int rows = 24u;
+    unsigned int cols = 80u;
+    char text[64];
+    int written;
+
+#if defined(_WIN32)
+    {
+        CONSOLE_SCREEN_BUFFER_INFO info;
+        HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+        if (out != INVALID_HANDLE_VALUE &&
+            GetConsoleScreenBufferInfo(out, &info)) {
+            cols = (unsigned int)(info.srWindow.Right - info.srWindow.Left + 1);
+            rows = (unsigned int)(info.srWindow.Bottom - info.srWindow.Top + 1);
+        }
+    }
+#else
+    {
+        struct winsize size;
+        if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &size) == 0 &&
+            size.ws_row > 0u && size.ws_col > 0u) {
+            rows = (unsigned int)size.ws_row;
+            cols = (unsigned int)size.ws_col;
+        }
+    }
+#endif
+    written = snprintf(text, sizeof(text), "%ux%u,0x0", rows, cols);
+    if (written > 0) {
+        (void)cli_pty_write_record(pty, 5u, (const uint8_t *)text,
+                                   (size_t)written);
+    }
+}
+
+static void cli_pty_stdin_loop(cli_pty_t *pty)
+{
+    uint8_t buffer[4096];
+
+    while (!pty->stop) {
+        long got;
+#if defined(_WIN32)
+        DWORD read_count = 0u;
+        if (!ReadFile(GetStdHandle(STD_INPUT_HANDLE), buffer,
+                      (DWORD)sizeof(buffer), &read_count, NULL)) {
+            break;
+        }
+        got = (long)read_count;
+#else
+        ssize_t read_count = read(STDIN_FILENO, buffer, sizeof(buffer));
+        if (read_count < 0 && errno == EINTR && !pty->stop) {
+            continue;
+        }
+        got = (long)read_count;
+#endif
+        if (got <= 0) {
+            break;
+        }
+        if (cli_pty_write_record(pty, CADB_SHELL_V2_STDIN, buffer,
+                                 (size_t)got) != CADB_OK) {
+            return;
+        }
+    }
+    if (!pty->stop) {
+        (void)cli_pty_write_record(pty, 4u, NULL, 0u); /* close stdin */
+    }
+}
+
+#if defined(_WIN32)
+static DWORD WINAPI cli_pty_stdin_thread(LPVOID arg)
+{
+    cli_pty_stdin_loop((cli_pty_t *)arg);
+    return 0u;
+}
+#else
+static void *cli_pty_stdin_thread(void *arg)
+{
+    cli_pty_stdin_loop((cli_pty_t *)arg);
+    return NULL;
+}
+#endif
+
+static void cli_write_stdout(const uint8_t *data, size_t length)
+{
+    while (length > 0u) {
+#if defined(_WIN32)
+        DWORD written = 0u;
+        if (!WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), data,
+                       (DWORD)length, &written, NULL) || written == 0u) {
+            return;
+        }
+        data += written;
+        length -= (size_t)written;
+#else
+        ssize_t written = write(STDOUT_FILENO, data, length);
+        if (written < 0 && errno == EINTR) {
+            continue;
+        }
+        if (written <= 0) {
+            return;
+        }
+        data += (size_t)written;
+        length -= (size_t)written;
+#endif
+    }
+}
+
+static int cli_stdin_is_tty(void)
+{
+#if defined(_WIN32)
+    return _isatty(_fileno(stdin)) && _isatty(_fileno(stdout));
+#else
+    return isatty(STDIN_FILENO) && isatty(STDOUT_FILENO);
+#endif
+}
+
+static int run_pty_shell(const cli_options_t *options)
+{
+    cli_options_t target = *options;
+    cli_session_t session;
+    cli_pty_t pty;
+    char service[320];
+    const char *term = getenv("TERM");
+    char term_clean[64];
+    size_t i;
+    cadb_err_t err;
+    int result;
+    int exit_code = -1;
+    uint8_t header[5];
+    size_t header_length = 0u;
+    uint32_t payload_left = 0u;
+    uint8_t record_id = 0u;
+    uint8_t *buffer;
+#if defined(_WIN32)
+    HANDLE stdin_handle = GetStdHandle(STD_INPUT_HANDLE);
+    HANDLE stdout_handle = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD saved_in_mode = 0u;
+    DWORD saved_out_mode = 0u;
+    int raw_active = 0;
+#else
+    struct termios saved_termios;
+    int raw_active = 0;
+#endif
+
+    /* Short stream I/O timeout: reads and stdin writes share one
+     * stream claim, so each side must yield to the other. */
+    target.io_timeout_ms = 250u;
+    result = cli_session_open(&target, &session);
+    if (result != CLI_EXIT_OK) {
+        return result;
+    }
+    if (term == NULL || *term == '\0') {
+        term = "xterm-256color";
+    }
+    for (i = 0u; i + 1u < sizeof(term_clean) && term[i] != '\0'; ++i) {
+        char c = term[i];
+        int ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                 (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
+        term_clean[i] = ok ? c : '-';
+    }
+    term_clean[i] = '\0';
+    (void)snprintf(service, sizeof(service), "shell,v2,pty,TERM=%s:",
+                   term_clean);
+    memset(&pty, 0, sizeof(pty));
+    pty.session = &session;
+    err = cadb_open_stream(session.adb, service, session.cancel,
+                           &pty.stream);
+    if (err != CADB_OK) {
+        cli_session_close(&session);
+        return cli_error(err, "open PTY shell");
+    }
+    buffer = (uint8_t *)malloc(65536u);
+    if (buffer == NULL) {
+        cadb_stream_close(pty.stream);
+        cli_session_close(&session);
+        return cli_error(CADB_ERR_NO_MEMORY, "allocate PTY buffer");
+    }
+
+    if (cli_stdin_is_tty()) {
+#if defined(_WIN32)
+        if (GetConsoleMode(stdin_handle, &saved_in_mode) &&
+            GetConsoleMode(stdout_handle, &saved_out_mode)) {
+            (void)SetConsoleMode(
+                stdin_handle,
+                saved_in_mode & ~(ENABLE_ECHO_INPUT | ENABLE_LINE_INPUT |
+                                  ENABLE_PROCESSED_INPUT));
+            (void)SetConsoleMode(stdout_handle,
+                                 saved_out_mode |
+                                     ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+            raw_active = 1;
+        }
+#else
+        if (tcgetattr(STDIN_FILENO, &saved_termios) == 0) {
+            struct termios raw = saved_termios;
+            raw.c_iflag &= ~(tcflag_t)(BRKINT | ICRNL | INPCK | ISTRIP | IXON);
+            raw.c_oflag &= ~(tcflag_t)OPOST;
+            raw.c_cflag |= (tcflag_t)CS8;
+            raw.c_lflag &= ~(tcflag_t)(ECHO | ICANON | IEXTEN | ISIG);
+            raw.c_cc[VMIN] = 1;
+            raw.c_cc[VTIME] = 0;
+            if (tcsetattr(STDIN_FILENO, TCSANOW, &raw) == 0) {
+                raw_active = 1;
+            }
+        }
+        (void)signal(SIGWINCH, cli_winch_handler);
+#endif
+    }
+
+    cli_pty_send_window_size(&pty);
+#if defined(_WIN32)
+    {
+        HANDLE thread = CreateThread(NULL, 0u, cli_pty_stdin_thread, &pty,
+                                     0u, NULL);
+        if (thread != NULL) {
+            CloseHandle(thread);
+        }
+    }
+#else
+    {
+        pthread_t thread;
+        if (pthread_create(&thread, NULL, cli_pty_stdin_thread, &pty) == 0) {
+            (void)pthread_detach(thread);
+        }
+    }
+#endif
+
+    result = CLI_EXIT_OK;
+    for (;;) {
+        size_t got = 0u;
+        size_t offset = 0u;
+
+        if (g_pty_winch) {
+            g_pty_winch = 0;
+            cli_pty_send_window_size(&pty);
+        }
+        err = cadb_stream_read(pty.stream, buffer, 65536u, &got,
+                               session.cancel);
+        if (err == CADB_ERR_TIMEOUT || err == CADB_ERR_BUSY) {
+            if (cadb_cancel_is_triggered(session.cancel)) {
+                result = CLI_EXIT_ERROR;
+                break;
+            }
+            /* Yield the stream claim so the stdin writer can run;
+             * re-claiming immediately would starve it. */
+            cli_sleep_ms(10u);
+            continue;
+        }
+        if (err != CADB_OK) {
+            result = cli_error(err, "PTY shell");
+            break;
+        }
+        if (got == 0u) {
+            break; /* peer closed */
+        }
+        while (offset < got) {
+            if (header_length < sizeof(header)) {
+                size_t take = sizeof(header) - header_length;
+                if (take > got - offset) {
+                    take = got - offset;
+                }
+                memcpy(header + header_length, buffer + offset, take);
+                header_length += take;
+                offset += take;
+                if (header_length == sizeof(header)) {
+                    record_id = header[0];
+                    payload_left = (uint32_t)header[1] |
+                                   ((uint32_t)header[2] << 8) |
+                                   ((uint32_t)header[3] << 16) |
+                                   ((uint32_t)header[4] << 24);
+                    if (payload_left == 0u) {
+                        header_length = 0u;
+                    }
+                }
+                continue;
+            }
+            {
+                size_t take = got - offset;
+                if (take > (size_t)payload_left) {
+                    take = (size_t)payload_left;
+                }
+                if (record_id == CADB_SHELL_V2_STDOUT ||
+                    record_id == CADB_SHELL_V2_STDERR) {
+                    cli_write_stdout(buffer + offset, take);
+                } else if (record_id == CADB_SHELL_V2_EXIT && take > 0u) {
+                    exit_code = (int)buffer[offset];
+                }
+                offset += take;
+                payload_left -= (uint32_t)take;
+                if (payload_left == 0u) {
+                    header_length = 0u;
+                }
+            }
+        }
+        if (exit_code >= 0) {
+            break;
+        }
+    }
+
+    pty.stop = 1;
+    if (raw_active) {
+#if defined(_WIN32)
+        (void)SetConsoleMode(stdin_handle, saved_in_mode);
+        (void)SetConsoleMode(stdout_handle, saved_out_mode);
+#else
+        (void)tcsetattr(STDIN_FILENO, TCSANOW, &saved_termios);
+        (void)signal(SIGWINCH, SIG_DFL);
+#endif
+    }
+    free(buffer);
+    /* The detached stdin thread may still be blocked reading the
+     * terminal; the process exits right after this returns, so the
+     * stream/session are deliberately left for the OS to close
+     * rather than freed under that thread. */
+    if (result != CLI_EXIT_OK) {
+        return result;
+    }
+    return exit_code >= 0 ? (exit_code > 255 ? 255 : exit_code)
+                          : CLI_EXIT_OK;
+}
+
 static int cmd_shell(const cli_options_t *options, int argc, char **argv,
                      int first)
 {
     cli_session_t session;
-    int result = cli_session_open(options, &session);
+    int result;
 
+    if (argc <= first &&
+        (cli_stdin_is_tty() || getenv("CADB_FORCE_PTY") != NULL)) {
+        return run_pty_shell(options);
+    }
+    result = cli_session_open(options, &session);
     if (result != CLI_EXIT_OK) {
         return result;
     }
@@ -730,8 +1517,7 @@ static int cmd_shell(const cli_options_t *options, int argc, char **argv,
         result = run_shell_command(&session, command);
         free(command);
     } else {
-        /* Interactive line shell: one shell v2 command per line. This is
-         * not a PTY; use `shell <command>` for scripting. */
+        /* Non-TTY stdin: one shell v2 command per line. */
         char line[4096];
         result = CLI_EXIT_OK;
         for (;;) {
@@ -1225,12 +2011,14 @@ int main(int argc, char **argv)
     if (env_host != NULL && *env_host != '\0' &&
         strlen(env_host) < sizeof(options.host)) {
         memcpy(options.host, env_host, strlen(env_host) + 1u);
+        options.explicit_host = 1;
     }
     env_port = getenv("CADB_PORT");
     if (env_port != NULL && *env_port != '\0') {
         uint32_t port = 0u;
         if (parse_u32(env_port, 1u, 65535u, &port)) {
             options.port = (uint16_t)port;
+            options.explicit_port = 1;
         }
     }
 
@@ -1252,6 +2040,7 @@ int main(int argc, char **argv)
                 return CLI_EXIT_USAGE;
             }
             memcpy(options.host, argv[i + 1], strlen(argv[i + 1]) + 1u);
+            options.explicit_host = 1;
             i += 2;
         } else if ((strcmp(arg, "--port") == 0 || strcmp(arg, "-P") == 0) &&
                    i + 1 < argc) {
@@ -1261,12 +2050,15 @@ int main(int argc, char **argv)
                 return CLI_EXIT_USAGE;
             }
             options.port = (uint16_t)port;
+            options.explicit_port = 1;
             i += 2;
         } else if (strcmp(arg, "-s") == 0 && i + 1 < argc) {
             if (!parse_endpoint(argv[i + 1], &options)) {
                 fprintf(stderr, "cadb: invalid endpoint: %s\n", argv[i + 1]);
                 return CLI_EXIT_USAGE;
             }
+            options.explicit_host = 1;
+            options.explicit_port = 1;
             i += 2;
         } else if (strcmp(arg, "--timeout") == 0 && i + 1 < argc) {
             if (!parse_u32(argv[i + 1], 100u, 3600000u, &options.timeout_ms)) {
@@ -1293,8 +2085,25 @@ int main(int argc, char **argv)
     {
         const char *command = argv[i];
         int first = i + 1;
+        int needs_device =
+            strcmp(command, "shell") == 0 || strcmp(command, "exec") == 0 ||
+            strcmp(command, "push") == 0 || strcmp(command, "pull") == 0 ||
+            strcmp(command, "stat") == 0 || strcmp(command, "list") == 0 ||
+            strcmp(command, "ls") == 0 || strcmp(command, "install") == 0 ||
+            strcmp(command, "forward") == 0;
+
+        if (needs_device) {
+            int resolved = cli_resolve_device(&options);
+            if (resolved != CLI_EXIT_OK) {
+                return resolved;
+            }
+            options.register_device = 1;
+        }
         if (strcmp(command, "connect") == 0) {
             return cmd_connect(&options, argc, argv, first);
+        }
+        if (strcmp(command, "disconnect") == 0) {
+            return cmd_disconnect(&options, argc, argv, first);
         }
         if (strcmp(command, "pair") == 0) {
             return cmd_pair(&options, argc, argv, first);

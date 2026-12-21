@@ -4,7 +4,8 @@ set_target_properties(cadb_cli_tool PROPERTIES
     OUTPUT_NAME cadb
     C_EXTENSIONS OFF
 )
-target_link_libraries(cadb_cli_tool PRIVATE cadb::cadb)
+find_package(Threads REQUIRED)
+target_link_libraries(cadb_cli_tool PRIVATE cadb::cadb Threads::Threads)
 # Installed CLI must find libcadb next to it in release archives and
 # .deb packages (bin/cadb -> ../lib) without LD_LIBRARY_PATH.
 if(APPLE)

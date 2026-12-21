@@ -21,7 +21,7 @@ Global options come before the command:
 
 | Option | Meaning |
 | --- | --- |
-| `-H`, `--host <host>` | Device host (default `127.0.0.1`, `$CADB_HOST`) |
+| `-H`, `--host <host>` | Device host (`$CADB_HOST`; default: see below) |
 | `-P`, `--port <port>` | Device port (default `5555`, `$CADB_PORT`) |
 | `-s <host[:port]>` | Device endpoint, adb-style (`[ipv6]:port` works) |
 | `--timeout <ms>` | Per-operation timeout (default `30000`) |
@@ -30,25 +30,35 @@ Global options come before the command:
 Hosts must be numeric IPv4/IPv6 addresses: the built-in transport does
 not resolve DNS names, so timeouts and cancellation stay exact.
 
+Device selection works like `adb`: `cadb connect <host[:port]>`
+remembers the device (in `~/.cadb/devices`, or `$CADB_STATE`), and
+later commands use it without `-s` when it is the only known device,
+or the only online one when several are known. `-s`/`-H`/`$CADB_HOST`
+always win; with several devices online and no `-s`, the command
+fails and lists them. `cadb disconnect [host[:port]]` forgets one
+known device, or all of them without an argument.
+
 ## Commands
 
 ```sh
-cadb connect 192.168.1.20:5555        # verify the ADB handshake
-cadb -s 192.168.1.20 devices          # report the configured device
-cadb devices --subnet 192.168.1       # scan a /24 for open ADB ports
-cadb -s 192.168.1.20 shell getprop ro.product.model
-cadb -s 192.168.1.20 shell            # interactive line shell
-cadb -s 192.168.1.20 exec "shell:echo hi"   # raw ADB service
-cadb -s 192.168.1.20 push app.apk /data/local/tmp/app.apk
-cadb -s 192.168.1.20 push ./tree /data/local/tmp/tree        # directory tree
-cadb -s 192.168.1.20 pull /sdcard/Download/log.txt ./log.txt
-cadb -s 192.168.1.20 push big.bin /data/local/tmp/big.bin --resume
-cadb -s 192.168.1.20 stat /data/local/tmp/app.apk
-cadb -s 192.168.1.20 list /data/local/tmp
-cadb -s 192.168.1.20 install app.apk
-cadb -s 192.168.1.20 install base.apk split_config.apk   # split set
-cadb -s 192.168.1.20 forward 8080 8080                    # until Ctrl-C
-cadb -s 192.168.1.20 forward --once 8080 8080             # one connection
+cadb connect 192.168.1.20:5555        # handshake + remember the device
+cadb devices                          # list known devices and status
+cadb devices --subnet 192.168.1       # scan a /24, remember what answers
+cadb shell getprop ro.product.model   # default device, no -s needed
+cadb shell                            # interactive PTY shell
+cadb exec "shell:echo hi"             # raw ADB service
+cadb push app.apk /data/local/tmp/app.apk
+cadb push ./tree /data/local/tmp/tree        # directory tree
+cadb pull /sdcard/Download/log.txt ./log.txt
+cadb push big.bin /data/local/tmp/big.bin --resume
+cadb stat /data/local/tmp/app.apk
+cadb list /data/local/tmp
+cadb install app.apk
+cadb install base.apk split_config.apk   # split set
+cadb forward 8080 8080                    # until Ctrl-C
+cadb forward --once 8080 8080             # one connection
+cadb -s 192.168.1.30 shell            # pick one of several online devices
+cadb disconnect 192.168.1.20:5555     # forget a known device
 cadb version
 ```
 
@@ -57,7 +67,11 @@ Notes:
 - `shell <command>` uses shell v2: stdout and stderr stay separate and
   the process exit code is the remote command's exit code. Output is
   buffered (4 MiB per stream); truncation is reported on stderr. The
-  interactive form runs one shell v2 command per line and is not a PTY.
+  interactive form (no command, stdin/stdout on a terminal) allocates
+  a device PTY (`shell,v2,pty,TERM=...`): the local terminal switches
+  to raw mode, keystrokes and window-size changes are forwarded, and
+  Ctrl-C/Ctrl-D go to the remote shell like `adb shell`. With
+  non-TTY stdin it falls back to one shell v2 command per line.
 - `push`/`pull` accept files and directory trees. By default they
   stream a tar archive through the device `tar` and fall back to
   recursive SYNC; `--tar` and `--sync` force a method, and `--resume`
@@ -71,9 +85,11 @@ Notes:
 - `forward` listens on `127.0.0.1` only and bridges connections one at
   a time over the single ADB session; `--once` exits after the first
   connection, which suits scripting and tests.
-- `devices --subnet` probes each host once with a short timeout; a hit
-  only means the port is open, not that ADB authenticated. The scan is
-  sequential, so a quiet subnet takes a while.
+- `devices` probes each known device with a short handshake and
+  reports `device` or `offline`. `devices --subnet` probes each host
+  once with a short timeout; a hit only means the port is open, not
+  that ADB authenticated, and hits are remembered as known devices.
+  The scan is sequential, so a quiet subnet takes a while.
 - `pair` is a placeholder: wireless-debugging pairing needs a
   SPAKE2/TLS backend and identity storage, which libcadb deliberately
   leaves to the host (see [pairing.md](pairing.md)). The command

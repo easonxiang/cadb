@@ -77,13 +77,14 @@
           <div class="code-panel guide-code">
             <div class="code-header"><div><span class="code-kind">SHELL</span><h3>Common commands</h3></div></div>
             <pre><code>cadb connect 192.168.1.20:5555
-cadb -s 192.168.1.20 shell getprop ro.product.model
-cadb -s 192.168.1.20 push app.apk /data/local/tmp/app.apk
-cadb -s 192.168.1.20 pull /sdcard/Download/log.txt ./log.txt
-cadb -s 192.168.1.20 install base.apk split_config.apk
-cadb -s 192.168.1.20 forward 8080 8080</code></pre>
+cadb devices
+cadb shell
+cadb push app.apk /data/local/tmp/app.apk
+cadb pull /sdcard/Download/log.txt ./log.txt
+cadb install base.apk split_config.apk
+cadb forward 8080 8080</code></pre>
           </div>
-          <p><code>shell</code> uses shell v2 (separate stdout/stderr, remote exit code propagated); <code>install</code> with several APKs installs them as a split set; <code>forward</code> listens on <code>127.0.0.1</code> only. RSA AUTH uses <code>--key</code>, <code>$CADB_KEY</code>, or <code>~/.android/adbkey</code> when OpenSSL was available at build time. <code>pair</code> is a placeholder until a SPAKE2/TLS backend is bundled. Full reference: <a href="https://github.com/weenas/cadb/blob/main/docs/cli.md">docs/cli.md</a>.</p>
+          <p><code>connect</code> remembers the device, so later commands need no <code>-s</code> unless several devices are online; <code>shell</code> with no command opens an interactive PTY shell, and with a command uses shell v2 (separate stdout/stderr, remote exit code propagated); <code>install</code> with several APKs installs them as a split set; <code>forward</code> listens on <code>127.0.0.1</code> only. RSA AUTH uses <code>--key</code>, <code>$CADB_KEY</code>, or <code>~/.android/adbkey</code> when OpenSSL was available at build time. <code>pair</code> is a placeholder until a SPAKE2/TLS backend is bundled. Full reference: <a href="https://github.com/weenas/cadb/blob/main/docs/cli.md">docs/cli.md</a>.</p>
         </section>
 
         <section class="guide-section" id="authenticated-cli" aria-labelledby="authenticated-cli-title">

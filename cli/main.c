@@ -337,23 +337,40 @@ static int cli_save_devices(const cli_device_t *devices, size_t count)
     return fclose(fp) == 0;
 }
 
+/* Remembers a device as the most recent default candidate: the
+ * state file is ordered most-recent-first. Save failures are
+ * reported, never silent, so `connect` cannot appear to succeed
+ * while leaving no default device behind. */
 static void cli_remember_device(const char *host, uint16_t port)
 {
     cli_device_t devices[CLI_MAX_DEVICES];
+    cli_device_t reordered[CLI_MAX_DEVICES];
     size_t count = cli_load_devices(devices, CLI_MAX_DEVICES);
+    size_t kept = 1u;
     size_t i;
+    char path[1024];
 
-    for (i = 0u; i < count; ++i) {
+    memcpy(reordered[0].host, host, strlen(host) + 1u);
+    reordered[0].port = port;
+    for (i = 0u; i < count && kept < CLI_MAX_DEVICES; ++i) {
         if (strcmp(devices[i].host, host) == 0 && devices[i].port == port) {
-            return;
+            continue;
+        }
+        reordered[kept++] = devices[i];
+    }
+    if (!cli_save_devices(reordered, kept)) {
+        if (cli_state_path(path, sizeof(path))) {
+            fprintf(stderr,
+                    "cadb: warning: cannot save the known-device list "
+                    "to %s; this device will not become the default.\n",
+                    path);
+        } else {
+            fprintf(stderr,
+                    "cadb: warning: cannot determine the known-device "
+                    "state path (set HOME or CADB_STATE); this device "
+                    "will not become the default.\n");
         }
     }
-    if (count >= CLI_MAX_DEVICES) {
-        return;
-    }
-    memcpy(devices[count].host, host, strlen(host) + 1u);
-    devices[count].port = port;
-    (void)cli_save_devices(devices, count + 1u);
 }
 
 static void cli_format_endpoint(const char *host, uint16_t port, char *out,
@@ -710,8 +727,9 @@ static int cli_probe_device(const cli_options_t *options,
 }
 
 /* adb-style default device selection: an explicit -s/-H/$CADB_HOST
- * wins; otherwise the single known device is used, or the single
- * online one when several are known. */
+ * wins; otherwise the single known device is used, the most
+ * recently connected one when it is online, or the single online
+ * one when several are known. */
 static int cli_resolve_device(cli_options_t *options)
 {
     cli_device_t devices[CLI_MAX_DEVICES];
@@ -725,12 +743,32 @@ static int cli_resolve_device(cli_options_t *options)
     }
     count = cli_load_devices(devices, CLI_MAX_DEVICES);
     if (count == 0u) {
-        fprintf(stderr,
-                "cadb: no device known; run `cadb connect <host[:port]>` "
-                "first, or pass -s <host[:port]>.\n");
+        char path[1024];
+        if (cli_state_path(path, sizeof(path))) {
+            fprintf(stderr,
+                    "cadb: no device known (state: %s); run "
+                    "`cadb connect <host[:port]>` first, or pass "
+                    "-s <host[:port]>.\n",
+                    path);
+        } else {
+            fprintf(stderr,
+                    "cadb: no device known; run "
+                    "`cadb connect <host[:port]>` first, or pass "
+                    "-s <host[:port]>.\n");
+        }
         return CLI_EXIT_ERROR;
     }
     if (count == 1u) {
+        memcpy(options->host, devices[0].host,
+               strlen(devices[0].host) + 1u);
+        if (!options->explicit_port) {
+            options->port = devices[0].port;
+        }
+        return CLI_EXIT_OK;
+    }
+    /* The most recently connected device wins when it is online,
+     * even if other known devices are online too. */
+    if (cli_probe_device(options, &devices[0], NULL, 0u)) {
         memcpy(options->host, devices[0].host,
                strlen(devices[0].host) + 1u);
         if (!options->explicit_port) {
@@ -743,7 +781,7 @@ static int cli_resolve_device(cli_options_t *options)
         cli_device_t online_devices[CLI_MAX_DEVICES];
         size_t online_index;
 
-        for (i = 0u; i < count; ++i) {
+        for (i = 1u; i < count; ++i) {
             if (cli_probe_device(options, &devices[i], NULL, 0u)) {
                 online_devices[online_count++] = devices[i];
             }
@@ -796,10 +834,10 @@ static void print_usage(FILE *out)
             "\n"
             "Global options (before the command):\n"
             "  -H, --host <host>     device host ($CADB_HOST; default: the\n"
-            "                        single known/online device)\n"
+            "                        most recently connected device)\n"
             "  -P, --port <port>     device port (default %u, $CADB_PORT)\n"
             "  -s <host[:port]>      device endpoint, adb-style; only needed\n"
-            "                        when several devices are online\n"
+            "                        to override the default device\n"
             "      --timeout <ms>    per-operation timeout (default %u)\n"
             "      --key <path>      RSA AUTH key (default $CADB_KEY or\n"
             "                        ~/.android/adbkey when present)\n"
@@ -1006,6 +1044,19 @@ static int cmd_devices(const cli_options_t *options, int argc, char **argv,
                        strlen(options->host) + 1u);
                 devices[count].port = options->port;
                 count++;
+            }
+        }
+        if (count == 0u) {
+            char path[1024];
+            if (cli_state_path(path, sizeof(path))) {
+                fprintf(stderr,
+                        "cadb: no known devices (state: %s); run "
+                        "`cadb connect <host[:port]>` first.\n",
+                        path);
+            } else {
+                fprintf(stderr,
+                        "cadb: no known devices; run "
+                        "`cadb connect <host[:port]>` first.\n");
             }
         }
         for (index = 0u; index < count; ++index) {

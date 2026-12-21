@@ -620,6 +620,7 @@ static void serve_connection(fake_adbd_t *server, sock_t conn)
                     uint32_t length = load_le32(stream->sync_buffer + 1u);
                     uint8_t *body = stream->sync_buffer + 5u;
                     int wants_exit = 0;
+                    uint8_t pty_exit_code = 0u;
                     if (stream->sync_length < 5u + (size_t)length) {
                         break;
                     }
@@ -635,13 +636,20 @@ static void serve_connection(fake_adbd_t *server, sock_t conn)
                         memcpy(text, body, take);
                         text[take] = '\0';
                         wants_exit = strstr(text, "exit") != NULL;
+                        {
+                            const char *exit_arg = strstr(text, "exit ");
+                            if (exit_arg != NULL) {
+                                pty_exit_code =
+                                    (uint8_t)strtoul(exit_arg + 5, NULL, 10);
+                            }
+                        }
                         out_length = append_v2(records, out_length,
                                                CADB_SHELL_V2_STDOUT, text);
                         if (wants_exit) {
                             records[out_length] =
                                 (uint8_t)CADB_SHELL_V2_EXIT;
                             store_le32(records + out_length + 1u, 1u);
-                            records[out_length + 5u] = 0u;
+                            records[out_length + 5u] = pty_exit_code;
                             out_length += 6u;
                         }
                         serving = send_stream_data(
@@ -878,6 +886,44 @@ int main(void)
     code = run_cli("nonsense");
     assert(code == 2);
 
+    /* Empty state: devices explains where state lives. */
+    code = run_cli("devices");
+    assert(code == 0);
+    expect_contains("List of devices attached");
+    expect_contains("no known devices");
+    expect_contains(state_path);
+
+    /* A state path that cannot be saved warns instead of silently
+     * leaving no default device. */
+    {
+        char blocker[512];
+        char bad_state[1024];
+        FILE *fp;
+        cadb_test_make_temp_path(blocker, sizeof(blocker),
+                                 "cadb-cli-blocker");
+        fp = fopen(blocker, "w");
+        assert(fp != NULL);
+        assert(fclose(fp) == 0);
+        (void)snprintf(bad_state, sizeof(bad_state), "%s/devices", blocker);
+#if defined(_WIN32)
+        assert(_putenv_s("CADB_STATE", bad_state) == 0);
+#else
+        assert(setenv("CADB_STATE", bad_state, 1) == 0);
+#endif
+        (void)snprintf(args, sizeof(args), "connect 127.0.0.1:%u",
+                       (unsigned int)server.port);
+        code = run_cli(args);
+        assert(code == 0);
+        expect_contains("cannot save the known-device list");
+        expect_contains(bad_state);
+#if defined(_WIN32)
+        assert(_putenv_s("CADB_STATE", state_path) == 0);
+#else
+        assert(setenv("CADB_STATE", state_path, 1) == 0);
+#endif
+        remove(blocker);
+    }
+
     /* connect / devices */
     (void)snprintf(args, sizeof(args), "connect 127.0.0.1:%u",
                    (unsigned int)server.port);
@@ -918,7 +964,8 @@ int main(void)
     assert(code == 0);
     expect_contains("disconnected");
 
-    /* Two online devices require -s. */
+    /* Two online devices: the most recently connected one is the
+     * default; -s still overrides. */
     {
         fake_adbd_t server2;
         fake_adbd_start(&server2);
@@ -927,8 +974,8 @@ int main(void)
         code = run_cli(args);
         assert(code == 0);
         code = run_cli("shell echo ambiguous");
-        assert(code == 1);
-        expect_contains("devices online");
+        assert(code == 0);
+        expect_contains("ambiguous");
         (void)snprintf(args, sizeof(args), "disconnect 127.0.0.1:%u",
                        (unsigned int)server2.port);
         code = run_cli(args);
@@ -962,6 +1009,235 @@ int main(void)
     assert(unsetenv("CADB_FORCE_PTY") == 0);
 #endif
     remove(input_path);
+
+
+    /* Usage errors and global-option parsing (no device needed). */
+    code = run_cli("-h");
+    assert(code == 0);
+    expect_contains("Usage: cadb");
+    code = run_cli("help");
+    assert(code == 0);
+    code = run_cli("--version");
+    assert(code == 0);
+    expect_contains("cadb 0.4.0");
+    code = run_cli("");
+    assert(code == 2);
+    code = run_cli("--bogus version");
+    assert(code == 2);
+    expect_contains("unknown global option");
+    code = run_cli("-P 0 version");
+    assert(code == 2);
+    expect_contains("invalid port");
+    code = run_cli("-P notaport version");
+    assert(code == 2);
+    code = run_cli("--timeout 1 version");
+    assert(code == 2);
+    expect_contains("invalid timeout");
+    code = run_cli("-s :5555 version");
+    assert(code == 2);
+    expect_contains("invalid endpoint");
+    code = run_cli("connect a b");
+    assert(code == 2);
+    code = run_cli("connect :5555");
+    assert(code == 2);
+    expect_contains("invalid endpoint");
+    code = run_cli("disconnect a b");
+    assert(code == 2);
+    code = run_cli("disconnect :5555");
+    assert(code == 2);
+    code = run_cli("disconnect 127.0.0.1:4242");
+    assert(code == 1);
+    expect_contains("no such known device");
+    code = run_cli("devices --bogus");
+    assert(code == 2);
+    code = run_cli("exec");
+    assert(code == 2);
+    code = run_cli("stat");
+    assert(code == 2);
+    code = run_cli("list");
+    assert(code == 2);
+    code = run_cli("install");
+    assert(code == 2);
+    code = run_cli("forward 1");
+    assert(code == 2);
+    code = run_cli("push only-one");
+    assert(code == 2);
+
+    /* -H/-P and $CADB_HOST/$CADB_PORT select the device explicitly;
+     * reconnecting a known device keeps a single state entry. */
+    (void)snprintf(args, sizeof(args),
+                   "-H 127.0.0.1 -P %u shell echo host-port",
+                   (unsigned int)server.port);
+    code = run_cli(args);
+    assert(code == 0);
+    expect_contains("host-port");
+    (void)snprintf(args, sizeof(args), "--host 127.0.0.1 --port %u connect",
+                   (unsigned int)server.port);
+    code = run_cli(args);
+    assert(code == 0);
+    expect_contains("connected to 127.0.0.1:");
+#if defined(_WIN32)
+    {
+        char port_text[16];
+        (void)snprintf(port_text, sizeof(port_text), "%u",
+                       (unsigned int)server.port);
+        assert(_putenv_s("CADB_HOST", "127.0.0.1") == 0);
+        assert(_putenv_s("CADB_PORT", port_text) == 0);
+    }
+#else
+    {
+        char port_text[16];
+        (void)snprintf(port_text, sizeof(port_text), "%u",
+                       (unsigned int)server.port);
+        assert(setenv("CADB_HOST", "127.0.0.1", 1) == 0);
+        assert(setenv("CADB_PORT", port_text, 1) == 0);
+    }
+#endif
+    code = run_cli("shell echo env-device");
+    assert(code == 0);
+    expect_contains("env-device");
+#if defined(_WIN32)
+    assert(_putenv_s("CADB_HOST", "") == 0);
+    assert(_putenv_s("CADB_PORT", "bogus") == 0);
+#else
+    assert(setenv("CADB_HOST", "", 1) == 0);
+    assert(setenv("CADB_PORT", "bogus", 1) == 0);
+#endif
+    code = run_cli("shell echo after-bogus-env-port");
+    assert(code == 0);
+    expect_contains("after-bogus-env-port");
+#if defined(_WIN32)
+    assert(_putenv_s("CADB_PORT", "") == 0);
+#else
+    assert(setenv("CADB_PORT", "", 1) == 0);
+#endif
+
+    /* Corrupt/duplicate state lines are ignored; the valid most
+     * recent entry still becomes the default. */
+    {
+        FILE *fp = fopen(state_path, "a");
+        assert(fp != NULL);
+        assert(fputs("garbage-line\n", fp) >= 0);
+        assert(fputs("127.0.0.1 0\n", fp) >= 0);
+        assert(fputs("127.0.0.1 99999\n", fp) >= 0);
+        (void)fprintf(fp, "127.0.0.1 %u\n", (unsigned int)server.port);
+        assert(fclose(fp) == 0);
+    }
+    code = run_cli("devices");
+    assert(code == 0);
+    expect_contains("FakeTV");
+    code = run_cli("shell echo corrupt-state-ok");
+    assert(code == 0);
+    expect_contains("corrupt-state-ok");
+
+    /* Non-TTY line shell: blank lines, commands, exit/quit. */
+    cadb_test_make_temp_path(input_path, sizeof(input_path),
+                             "cadb-cli-line-input");
+    {
+        FILE *fp = fopen(input_path, "wb");
+        assert(fp != NULL);
+        assert(fputs("\n\necho line-one\r\necho line-two\nexit\n"
+                     "echo never-run\n", fp) >= 0);
+        assert(fclose(fp) == 0);
+    }
+    (void)snprintf(args, sizeof(args), "shell < %s", input_path);
+    code = run_cli(args);
+    assert(code == 0);
+    expect_contains("line-one");
+    expect_contains("line-two");
+    {
+        FILE *fp = fopen(input_path, "wb");
+        assert(fp != NULL);
+        assert(fputs("quit\n", fp) >= 0);
+        assert(fclose(fp) == 0);
+    }
+    code = run_cli(args);
+    assert(code == 0);
+    remove(input_path);
+
+    /* PTY shell propagates the remote exit code. */
+    cadb_test_make_temp_path(input_path, sizeof(input_path),
+                             "cadb-cli-pty-exit");
+    {
+        FILE *fp = fopen(input_path, "wb");
+        assert(fp != NULL);
+        assert(fputs("exit 5\n", fp) >= 0);
+        assert(fclose(fp) == 0);
+    }
+#if defined(_WIN32)
+    assert(_putenv_s("CADB_FORCE_PTY", "1") == 0);
+#else
+    assert(setenv("CADB_FORCE_PTY", "1", 1) == 0);
+#endif
+    (void)snprintf(args, sizeof(args), "shell < %s", input_path);
+    code = run_cli(args);
+    assert(code == 5);
+#if defined(_WIN32)
+    assert(_putenv_s("CADB_FORCE_PTY", "") == 0);
+#else
+    assert(unsetenv("CADB_FORCE_PTY") == 0);
+#endif
+    remove(input_path);
+
+    /* ls alias and multi-word shell command joining. */
+    code = run_cli("ls /data/local/tmp");
+    assert(code == 0);
+    expect_contains("seed.txt");
+    code = run_cli("shell echo one two three");
+    assert(code == 0);
+    expect_contains("one two three");
+
+
+    /* Default selection fallbacks, driven by state-file order
+     * (most recent first). */
+    {
+        FILE *fp = fopen(state_path, "w");
+        assert(fp != NULL);
+        assert(fputs("127.0.0.1 1\n", fp) >= 0);
+        (void)fprintf(fp, "127.0.0.1 %u\n", (unsigned int)server.port);
+        assert(fclose(fp) == 0);
+    }
+    code = run_cli("shell echo fallback-online");
+    assert(code == 0);
+    expect_contains("fallback-online");
+    {
+        FILE *fp = fopen(state_path, "w");
+        assert(fp != NULL);
+        assert(fputs("127.0.0.1 1\n127.0.0.1 2\n", fp) >= 0);
+        assert(fclose(fp) == 0);
+    }
+    code = run_cli("shell echo none-online");
+    assert(code == 1);
+    expect_contains("none of the 2 known devices is online");
+    {
+        fake_adbd_t server3;
+        FILE *fp;
+        fake_adbd_start(&server3);
+        fp = fopen(state_path, "w");
+        assert(fp != NULL);
+        assert(fputs("127.0.0.1 1\n", fp) >= 0);
+        (void)fprintf(fp, "127.0.0.1 %u\n", (unsigned int)server.port);
+        (void)fprintf(fp, "127.0.0.1 %u\n", (unsigned int)server3.port);
+        assert(fclose(fp) == 0);
+        code = run_cli("shell echo too-many");
+        assert(code == 1);
+        expect_contains("2 devices online; select one with -s");
+        fake_adbd_stop(&server3);
+    }
+    /* Restore the single known device for the remaining tests. */
+    (void)snprintf(args, sizeof(args), "connect 127.0.0.1:%u",
+                   (unsigned int)server.port);
+    code = run_cli("disconnect");
+    assert(code == 0);
+    code = run_cli(args);
+    assert(code == 0);
+
+    /* Connect to an offline endpoint fails without registering it. */
+    code = run_cli("connect 127.0.0.1:1");
+    assert(code == 1);
+    code = run_cli("devices");
+    assert(code == 0);
+    expect_contains("FakeTV");
 
     /* disconnect forgets the device; no default remains. */
     (void)snprintf(args, sizeof(args), "disconnect 127.0.0.1:%u",

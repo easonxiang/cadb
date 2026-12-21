@@ -91,7 +91,7 @@ GitHub Release (verify it against the release `SHA256SUMS`).
 
 ## Maven Central (Kotlin/Android)
 
-`com.weenas:cadb-android` is published to Maven Central by the release
+`com.weenas:cadb-android` (first published release: 0.4.1; consumers add `implementation("com.weenas:cadb-android:0.4.1")` with the `mavenCentral()` repository) is published to Maven Central by the release
 workflow on every `vX.Y.Z` tag, signed with the project GPG key
 (secrets `MAVEN_CENTRAL_USERNAME`/`MAVEN_CENTRAL_PASSWORD`,
 `GPG_PRIVATE_KEY`/`GPG_PASSPHRASE`), via the Central Portal staging

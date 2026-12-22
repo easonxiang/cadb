@@ -118,7 +118,52 @@ static size_t shell_stdout(mock_peer_t *peer, const char *cmd,
     static const char malformed[] = "not-a-package-line\n";
     static const char disabled[] = "Package com.example.tv new state: disabled-user\n";
     static const char failure[] = "Failure [device policy rejected request]\n";
+    static const char metrics_full[] =
+        "--CADB_STAT--\n"
+        "cpu  1000 100 500 8400 100 0 0 0 0 0\n"
+        "cpu0 500 50 250 4200 50 0 0 0 0 0\n"
+        "cpu1 500 50 250 4200 50 0 0 0 0 0\n"
+        "--CADB_MEM--\n"
+        "MemTotal:        3027540 kB\n"
+        "MemFree:          129152 kB\n"
+        "MemAvailable:    1308948 kB\n"
+        "--CADB_NET--\n"
+        "    lo:  1000    10    0 0 0 0 0 0  1000 10 0 0 0 0 0 0\n"
+        "  eth0: 138722239 213212 0 0 0 0 0 0 70504904 271917 0 0 0 0 0 0\n"
+        "--CADB_UP--\n"
+        "37055.97 125343.43\n"
+        "--CADB_DF--\n"
+        "Filesystem            1K-blocks    Used Available Use% Mounted on\n"
+        "/dev/block/mmcblk0p50  19266428 4595044  14523928  25% /data/user/0\n"
+        "--CADB_BAT--\n"
+        "  AC powered: false\n"
+        "  USB powered: true\n"
+        "  status: 2\n"
+        "  present: true\n"
+        "  level: 85\n"
+        "--CADB_BUILD--\n"
+        "BRAVIA_VH22_M_CN-user 12 STT2.220315.001\n";
+    static const char metrics_partial[] =
+        "--CADB_STAT--\n"
+        "cpu  bad\n"
+        "--CADB_MEM--\n"
+        "MemTotal:        2048000 kB\n"
+        "MemFree:          512000 kB\n"
+        "--CADB_BAT--\n"
+        "  AC powered: true\n"
+        "  present: false\n"
+        "  level: 100\n"
+        "--CADB_BUILD--\n\n";
     size_t n = 0u;
+
+    if (peer->scenario == 10u && strstr(cmd, "--CADB_STAT--") != NULL) {
+        *out = (const uint8_t *)metrics_full;
+        return sizeof(metrics_full) - 1u;
+    }
+    if (peer->scenario == 11u && strstr(cmd, "--CADB_STAT--") != NULL) {
+        *out = (const uint8_t *)metrics_partial;
+        return sizeof(metrics_partial) - 1u;
+    }
 
     if (peer->scenario == 1u) {
         *out = (const uint8_t *)empty;
@@ -409,6 +454,29 @@ int main(void)
     assert(cadb_task_query_metrics_v1(runner, NULL, &metrics, &task) == CADB_OK);
     assert(task.kind == CADB_TASK_QUERY_METRICS_V1 &&
            !metrics.cpu_available && !metrics.mem_available);
+
+    peer.scenario = 10u;
+    assert(cadb_task_query_metrics_v1(runner, NULL, &metrics, &task) == CADB_OK);
+    assert(metrics.cpu_available && metrics.cpu_core_count == 2u &&
+           metrics.cpu_total_ticks == 10100u && metrics.cpu_idle_ticks == 8500u);
+    assert(metrics.mem_available && metrics.mem_total_kib == 3027540u &&
+           metrics.mem_available_kib == 1308948u);
+    assert(metrics.net_available && metrics.net_rx_bytes == 138722239u &&
+           metrics.net_tx_bytes == 70504904u);
+    assert(metrics.storage_available && metrics.storage_total_kib == 19266428u &&
+           metrics.storage_available_kib == 14523928u);
+    assert(metrics.battery_available && metrics.battery_level == 85u &&
+           metrics.battery_usb_powered && !metrics.battery_ac_powered);
+    assert(metrics.uptime_available && metrics.uptime_seconds > 37055.0);
+    assert(metrics.build_id_available &&
+           strstr(metrics.build_id, "BRAVIA_VH22_M_CN") != NULL);
+
+    peer.scenario = 11u;
+    assert(cadb_task_query_metrics_v1(runner, NULL, &metrics, &task) == CADB_OK);
+    assert(!metrics.cpu_available);
+    assert(metrics.mem_available && metrics.mem_available_kib == 512000u);
+    assert(!metrics.battery_available && !metrics.net_available &&
+           !metrics.storage_available && !metrics.build_id_available);
 
     peer.scenario = 1u;
     assert(cadb_task_query_apps(runner, &query, apps, 8u, &count, &truncated,

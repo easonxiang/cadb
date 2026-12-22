@@ -1512,3 +1512,92 @@ cadb_err_t cadb_exec_shell_v2(cadb_t *adb, const char *command,
     }
     return err;
 }
+
+static cadb_err_t mirror_read_exact(cadb_stream_t *stream, uint8_t *buffer,
+                                    size_t length, const cadb_cancel_t *cancel)
+{
+    size_t offset = 0u;
+    while (offset < length) {
+        size_t chunk = 0u;
+        cadb_err_t err = cadb_stream_read(stream, buffer + offset,
+                                          length - offset, &chunk, cancel);
+        if (err != CADB_OK) {
+            return err;
+        }
+        if (chunk == 0u) {
+            return CADB_ERR_IO;
+        }
+        offset += chunk;
+    }
+    return CADB_OK;
+}
+
+cadb_err_t cadb_mirror_read_header(cadb_stream_t *stream,
+                                   cadb_mirror_header_t *out_header,
+                                   const cadb_cancel_t *cancel)
+{
+    uint8_t buf[8] = {0};
+    cadb_err_t err;
+    uint16_t width;
+    uint16_t height;
+    if (stream == NULL || out_header == NULL) {
+        return CADB_ERR_INVALID_ARGUMENT;
+    }
+    err = mirror_read_exact(stream, buf, sizeof(buf), cancel);
+    if (err != CADB_OK) {
+        return err;
+    }
+    if (buf[0] != (uint8_t)'C' || buf[1] != (uint8_t)'M' ||
+        buf[2] != (uint8_t)'I' || buf[3] != (uint8_t)'R') {
+        return CADB_ERR_PROTOCOL;
+    }
+    width = (uint16_t)(((uint16_t)buf[4] << 8u) | (uint16_t)buf[5]);
+    height = (uint16_t)(((uint16_t)buf[6] << 8u) | (uint16_t)buf[7]);
+    if (width == 0u || height == 0u) {
+        return CADB_ERR_PROTOCOL;
+    }
+    out_header->width = width;
+    out_header->height = height;
+    return CADB_OK;
+}
+
+cadb_err_t cadb_mirror_read_frame(cadb_stream_t *stream,
+                                  uint8_t *payload_buffer,
+                                  size_t payload_capacity,
+                                  cadb_mirror_frame_t *out_frame,
+                                  const cadb_cancel_t *cancel)
+{
+    uint8_t hdr[12] = {0};
+    cadb_err_t err;
+    uint64_t pts = 0u;
+    uint32_t flags_size;
+    uint32_t payload_size;
+    if (stream == NULL || out_frame == NULL ||
+        (payload_capacity > 0u && payload_buffer == NULL)) {
+        return CADB_ERR_INVALID_ARGUMENT;
+    }
+    err = mirror_read_exact(stream, hdr, sizeof(hdr), cancel);
+    if (err != CADB_OK) {
+        return err;
+    }
+    for (size_t i = 0u; i < 8u; ++i) {
+        pts = (pts << 8u) | (uint64_t)hdr[i];
+    }
+    flags_size = ((uint32_t)hdr[8] << 24u) | ((uint32_t)hdr[9] << 16u) |
+                 ((uint32_t)hdr[10] << 8u) | (uint32_t)hdr[11];
+    payload_size = flags_size & 0x3FFFFFFFu;
+    out_frame->pts_us = pts;
+    out_frame->payload_size = payload_size;
+    out_frame->is_config = (flags_size & 0x80000000u) != 0u;
+    out_frame->is_keyframe = (flags_size & 0x40000000u) != 0u;
+    if ((size_t)payload_size > payload_capacity) {
+        return CADB_ERR_NO_MEMORY;
+    }
+    if (payload_size > 0u) {
+        err = mirror_read_exact(stream, payload_buffer, (size_t)payload_size, cancel);
+        if (err != CADB_OK) {
+            return err;
+        }
+    }
+    return CADB_OK;
+}

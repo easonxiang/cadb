@@ -18,6 +18,8 @@ cadb_exec_shell_v2
 cadb_get_max_payload
 cadb_get_peer_banner
 cadb_is_connected
+cadb_mirror_read_frame
+cadb_mirror_read_header
 cadb_net_close
 cadb_net_connect
 cadb_net_create

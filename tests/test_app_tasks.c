@@ -254,6 +254,27 @@ static cadb_err_t mock_send(void *context, cadb_socket_t handle,
         const char *service = service_text;
         const char *command = strstr(service, "shell,v2:");
         peer->last_command[0] = '\0';
+        if (strcmp(service, "localabstract:crossadb_mirror") == 0) {
+            static const uint8_t mirror_stream[] = {
+                'C', 'M', 'I', 'R', 0x05, 0x00, 0x02, 0xD0,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x64,
+                0x80, 0x00, 0x00, 0x04,
+                0x00, 0x00, 0x00, 0x01,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC8,
+                0x40, 0x00, 0x00, 0x05,
+                0x00, 0x00, 0x00, 0x01, 0x65
+            };
+            static const uint8_t bad_mirror[] = {'B', 'A', 'D', '!', 0x05, 0x00, 0x02, 0xD0};
+            queue_packet(peer, CADB_CMD_OKAY, remote, packet.arg0, NULL, 0u);
+            if (peer->scenario == 12u) {
+                queue_packet(peer, CADB_CMD_WRTE, remote, packet.arg0,
+                             mirror_stream, sizeof(mirror_stream));
+            } else {
+                queue_packet(peer, CADB_CMD_WRTE, remote, packet.arg0,
+                             bad_mirror, sizeof(bad_mirror));
+            }
+            queue_packet(peer, CADB_CMD_CLSE, remote, packet.arg0, NULL, 0u);
+        } else {
         if (command != NULL) {
             command += strlen("shell,v2:");
             size_t copy = service_length - (size_t)(command - service);
@@ -277,6 +298,7 @@ static cadb_err_t mock_send(void *context, cadb_socket_t handle,
         }
         queue_shell_record(peer, remote, packet.arg0, 3u, &exit_code, 1u);
         queue_packet(peer, CADB_CMD_CLSE, remote, packet.arg0, NULL, 0u);
+        }
         }
         offset += frame_length;
     }
@@ -515,6 +537,29 @@ int main(void)
                                 cancel, &task) == CADB_ERR_CANCELLED);
     assert(task.state == CADB_TASK_CANCELLED);
     cadb_cancel_destroy(cancel);
+
+    /* Mirror framing tests */
+    {
+        cadb_stream_t *mstream = NULL;
+        cadb_mirror_header_t mhdr = {0};
+        cadb_mirror_frame_t mframe = {0};
+        uint8_t mpayload[16] = {0};
+
+        peer.scenario = 12u;
+        assert(cadb_open_stream(adb, "localabstract:crossadb_mirror", NULL, &mstream) == CADB_OK);
+        assert(cadb_mirror_read_header(mstream, &mhdr, NULL) == CADB_OK);
+        assert(mhdr.width == 1280u && mhdr.height == 720u);
+        assert(cadb_mirror_read_frame(mstream, mpayload, sizeof(mpayload), &mframe, NULL) == CADB_OK);
+        assert(mframe.pts_us == 100u && mframe.is_config && !mframe.is_keyframe && mframe.payload_size == 4u);
+        assert(cadb_mirror_read_frame(mstream, mpayload, 2u, &mframe, NULL) == CADB_ERR_NO_MEMORY);
+        assert(mframe.payload_size == 5u);
+        cadb_stream_close(mstream);
+
+        peer.scenario = 13u;
+        assert(cadb_open_stream(adb, "localabstract:crossadb_mirror", NULL, &mstream) == CADB_OK);
+        assert(cadb_mirror_read_header(mstream, &mhdr, NULL) == CADB_ERR_PROTOCOL);
+        cadb_stream_close(mstream);
+    }
 
     cadb_task_runner_destroy(runner);
     cadb_destroy(adb);

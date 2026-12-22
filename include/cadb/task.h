@@ -105,6 +105,42 @@ CADB_API cadb_err_t cadb_task_install_multiple(
 CADB_API cadb_err_t cadb_task_query_device(cadb_task_runner_t *runner,
                                            const cadb_cancel_t *cancel,
                                            cadb_device_info_t *out_device);
+
+typedef struct cadb_device_metrics_v1 {
+    uint32_t struct_size;
+    bool cpu_available;
+    uint64_t cpu_total_ticks;
+    uint64_t cpu_idle_ticks;
+    uint32_t cpu_core_count;
+    bool mem_available;
+    uint64_t mem_total_kib;
+    uint64_t mem_available_kib;
+    bool net_available;
+    uint64_t net_rx_bytes;
+    uint64_t net_tx_bytes;
+    bool storage_available;
+    uint64_t storage_total_kib;
+    uint64_t storage_available_kib;
+    bool battery_available;
+    uint32_t battery_level;
+    uint32_t battery_status;
+    bool battery_ac_powered;
+    bool battery_usb_powered;
+    bool uptime_available;
+    double uptime_seconds;
+    bool build_id_available;
+    char build_id[128];
+} cadb_device_metrics_v1_t;
+
+/**
+ * Queries structured device metrics (CPU ticks, memory, network counters,
+ * /data storage, battery, uptime, and build ID) in a single shell v2 roundtrip.
+ * Each field group carries an independent `*_available` flag; missing or
+ * unparseable sections leave `*_available` false without fabricating values.
+ */
+CADB_API cadb_err_t cadb_task_query_metrics_v1(
+    cadb_task_runner_t *runner, const cadb_cancel_t *cancel,
+    cadb_device_metrics_v1_t *out_metrics, cadb_task_info_t *out_task);
 CADB_API cadb_err_t cadb_task_send_key(cadb_task_runner_t *runner,
                                        uint32_t key_code,
                                        const cadb_cancel_t *cancel,

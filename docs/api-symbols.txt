@@ -51,6 +51,7 @@ cadb_task_query_app_metadata_v1
 cadb_task_query_app_metadata_v2
 cadb_task_query_apps
 cadb_task_query_device
+cadb_task_query_metrics_v1
 cadb_task_runner_create
 cadb_task_runner_destroy
 cadb_task_send_key

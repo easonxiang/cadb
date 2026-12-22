@@ -404,6 +404,12 @@ int main(void)
     assert(cadb_task_launch_app(runner, &operation, &output, NULL, &task) ==
            CADB_ERR_INVALID_ARGUMENT);
 
+    cadb_device_metrics_v1_t metrics = {0};
+    metrics.struct_size = (uint32_t)sizeof(metrics);
+    assert(cadb_task_query_metrics_v1(runner, NULL, &metrics, &task) == CADB_OK);
+    assert(task.kind == CADB_TASK_QUERY_METRICS_V1 &&
+           !metrics.cpu_available && !metrics.mem_available);
+
     peer.scenario = 1u;
     assert(cadb_task_query_apps(runner, &query, apps, 8u, &count, &truncated,
                                 NULL, &task) == CADB_OK);

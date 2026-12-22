@@ -60,7 +60,8 @@ typedef enum cadb_task_kind {
     CADB_TASK_LAUNCH_APP = 13,
     CADB_TASK_FORCE_STOP_APP = 14,
     CADB_TASK_CLEAR_APP_CACHE = 15,
-    CADB_TASK_CLEAR_APP_DATA = 16
+    CADB_TASK_CLEAR_APP_DATA = 16,
+    CADB_TASK_QUERY_METRICS_V1 = 17
 } cadb_task_kind_t;
 
 typedef enum cadb_task_state {
@@ -86,7 +87,8 @@ typedef enum cadb_task_stage {
     CADB_TASK_STAGE_LAUNCH_APP = 11,
     CADB_TASK_STAGE_FORCE_STOP_APP = 12,
     CADB_TASK_STAGE_CLEAR_APP_CACHE = 13,
-    CADB_TASK_STAGE_CLEAR_APP_DATA = 14
+    CADB_TASK_STAGE_CLEAR_APP_DATA = 14,
+    CADB_TASK_STAGE_QUERY_METRICS = 15
 } cadb_task_stage_t;
 
 typedef struct cadb_endpoint {

@@ -1126,6 +1126,307 @@ cadb_err_t cadb_task_clear_app_data(
                            out_task);
 }
 
+static const char *skip_ws(const char *p)
+{
+    while (*p == ' ' || *p == '\t') {
+        ++p;
+    }
+    return p;
+}
+
+static bool parse_u64_token(const char **cursor, uint64_t *out)
+{
+    const char *p = skip_ws(*cursor);
+    char *end = NULL;
+    unsigned long long v;
+    if (*p < '0' || *p > '9') {
+        return false;
+    }
+    v = strtoull(p, &end, 10);
+    if (end == p) {
+        return false;
+    }
+    *out = (uint64_t)v;
+    *cursor = end;
+    return true;
+}
+
+static void parse_metrics_section(const char *section, const char *text,
+                                  cadb_device_metrics_v1_t *m)
+{
+    char line_buf[512];
+    const char *p = text;
+    if (strcmp(section, "STAT") == 0) {
+        uint32_t cores = 0u;
+        while (*p != '\0') {
+            const char *nl = strchr(p, '\n');
+            size_t len = nl != NULL ? (size_t)(nl - p) : strlen(p);
+            if (len >= sizeof(line_buf)) {
+                len = sizeof(line_buf) - 1u;
+            }
+            memcpy(line_buf, p, len);
+            line_buf[len] = '\0';
+            if (strncmp(line_buf, "cpu ", 4) == 0) {
+                const char *c = line_buf + 4;
+                uint64_t fields[10] = {0};
+                size_t n = 0u;
+                while (n < 10u && parse_u64_token(&c, &fields[n])) {
+                    ++n;
+                }
+                if (n >= 4u) {
+                    uint64_t total = 0u;
+                    for (size_t i = 0u; i < n; ++i) {
+                        total += fields[i];
+                    }
+                    m->cpu_total_ticks = total;
+                    m->cpu_idle_ticks = fields[3] + (n > 4u ? fields[4] : 0u);
+                    m->cpu_available = true;
+                }
+            } else if (strncmp(line_buf, "cpu", 3) == 0 &&
+                       line_buf[3] >= '0' && line_buf[3] <= '9') {
+                ++cores;
+            }
+            if (nl == NULL) {
+                break;
+            }
+            p = nl + 1;
+        }
+        if (m->cpu_available) {
+            m->cpu_core_count = cores;
+        }
+    } else if (strcmp(section, "MEM") == 0) {
+        bool has_total = false, has_avail = false, has_free = false;
+        uint64_t total = 0u, avail = 0u, mem_free = 0u;
+        while (*p != '\0') {
+            const char *nl = strchr(p, '\n');
+            size_t len = nl != NULL ? (size_t)(nl - p) : strlen(p);
+            if (len >= sizeof(line_buf)) {
+                len = sizeof(line_buf) - 1u;
+            }
+            memcpy(line_buf, p, len);
+            line_buf[len] = '\0';
+            if (strncmp(line_buf, "MemTotal:", 9) == 0) {
+                const char *c = line_buf + 9;
+                has_total = parse_u64_token(&c, &total);
+            } else if (strncmp(line_buf, "MemAvailable:", 13) == 0) {
+                const char *c = line_buf + 13;
+                has_avail = parse_u64_token(&c, &avail);
+            } else if (strncmp(line_buf, "MemFree:", 8) == 0) {
+                const char *c = line_buf + 8;
+                has_free = parse_u64_token(&c, &mem_free);
+            }
+            if (nl == NULL) {
+                break;
+            }
+            p = nl + 1;
+        }
+        if (has_total && (has_avail || has_free)) {
+            m->mem_total_kib = total;
+            m->mem_available_kib = has_avail ? avail : mem_free;
+            m->mem_available = true;
+        }
+    } else if (strcmp(section, "NET") == 0) {
+        uint64_t rx_sum = 0u, tx_sum = 0u;
+        bool saw_iface = false;
+        while (*p != '\0') {
+            const char *nl = strchr(p, '\n');
+            size_t len = nl != NULL ? (size_t)(nl - p) : strlen(p);
+            if (len >= sizeof(line_buf)) {
+                len = sizeof(line_buf) - 1u;
+            }
+            memcpy(line_buf, p, len);
+            line_buf[len] = '\0';
+            char *colon = strchr(line_buf, ':');
+            if (colon != NULL) {
+                *colon = '\0';
+                const char *ifname = skip_ws(line_buf);
+                if (strcmp(ifname, "lo") != 0) {
+                    const char *c = colon + 1;
+                    uint64_t vals[9] = {0};
+                    size_t n = 0u;
+                    while (n < 9u && parse_u64_token(&c, &vals[n])) {
+                        ++n;
+                    }
+                    if (n >= 9u) {
+                        rx_sum += vals[0];
+                        tx_sum += vals[8];
+                        saw_iface = true;
+                    }
+                }
+            }
+            if (nl == NULL) {
+                break;
+            }
+            p = nl + 1;
+        }
+        if (saw_iface) {
+            m->net_rx_bytes = rx_sum;
+            m->net_tx_bytes = tx_sum;
+            m->net_available = true;
+        }
+    } else if (strcmp(section, "UP") == 0) {
+        char *end = NULL;
+        double up = strtod(skip_ws(p), &end);
+        if (end != skip_ws(p) && up >= 0.0) {
+            m->uptime_seconds = up;
+            m->uptime_available = true;
+        }
+    } else if (strcmp(section, "DF") == 0) {
+        while (*p != '\0') {
+            const char *nl = strchr(p, '\n');
+            size_t len = nl != NULL ? (size_t)(nl - p) : strlen(p);
+            if (len >= sizeof(line_buf)) {
+                len = sizeof(line_buf) - 1u;
+            }
+            memcpy(line_buf, p, len);
+            line_buf[len] = '\0';
+            if (line_buf[0] == '/' && strstr(line_buf, "Filesystem") == NULL) {
+                const char *c = line_buf;
+                uint64_t total_k = 0u, used_k = 0u, avail_k = 0u;
+                while (*c != '\0' && *c != ' ' && *c != '\t') {
+                    ++c;
+                }
+                if (parse_u64_token(&c, &total_k) &&
+                    parse_u64_token(&c, &used_k) &&
+                    parse_u64_token(&c, &avail_k)) {
+                    (void)used_k;
+                    m->storage_total_kib = total_k;
+                    m->storage_available_kib = avail_k;
+                    m->storage_available = true;
+                    break;
+                }
+            }
+            if (nl == NULL) {
+                break;
+            }
+            p = nl + 1;
+        }
+    } else if (strcmp(section, "BAT") == 0) {
+        bool present = true, saw_present = false, has_level = false;
+        uint64_t level = 0u, status = 0u;
+        while (*p != '\0') {
+            const char *nl = strchr(p, '\n');
+            size_t len = nl != NULL ? (size_t)(nl - p) : strlen(p);
+            if (len >= sizeof(line_buf)) {
+                len = sizeof(line_buf) - 1u;
+            }
+            memcpy(line_buf, p, len);
+            line_buf[len] = '\0';
+            const char *s = skip_ws(line_buf);
+            if (strncmp(s, "present:", 8) == 0) {
+                saw_present = true;
+                present = strstr(s + 8, "true") != NULL;
+            } else if (strncmp(s, "level:", 6) == 0) {
+                const char *c = s + 6;
+                has_level = parse_u64_token(&c, &level);
+            } else if (strncmp(s, "status:", 7) == 0) {
+                const char *c = s + 7;
+                (void)parse_u64_token(&c, &status);
+            } else if (strncmp(s, "AC powered:", 11) == 0) {
+                m->battery_ac_powered = strstr(s + 11, "true") != NULL;
+            } else if (strncmp(s, "USB powered:", 12) == 0) {
+                m->battery_usb_powered = strstr(s + 12, "true") != NULL;
+            }
+            if (nl == NULL) {
+                break;
+            }
+            p = nl + 1;
+        }
+        if ((!saw_present || present) && has_level && level <= 100u) {
+            m->battery_level = (uint32_t)level;
+            m->battery_status = (uint32_t)status;
+            m->battery_available = true;
+        }
+    } else if (strcmp(section, "BUILD") == 0) {
+        const char *s = skip_ws(p);
+        size_t i = 0u;
+        while (s[i] != '\0' && s[i] != '\r' && s[i] != '\n' &&
+               i + 1u < sizeof(m->build_id)) {
+            m->build_id[i] = s[i];
+            ++i;
+        }
+        m->build_id[i] = '\0';
+        if (i > 0u) {
+            m->build_id_available = true;
+        }
+    }
+}
+
+cadb_err_t cadb_task_query_metrics_v1(
+    cadb_task_runner_t *runner, const cadb_cancel_t *cancel,
+    cadb_device_metrics_v1_t *out_metrics, cadb_task_info_t *out_task)
+{
+    static const char kMetricsCmd[] =
+        "echo '--CADB_STAT--'; head -n 65 /proc/stat 2>/dev/null; "
+        "echo '--CADB_MEM--'; head -n 8 /proc/meminfo 2>/dev/null; "
+        "echo '--CADB_NET--'; cat /proc/net/dev 2>/dev/null; "
+        "echo '--CADB_UP--'; cat /proc/uptime 2>/dev/null; "
+        "echo '--CADB_DF--'; df -k /data 2>/dev/null; "
+        "echo '--CADB_BAT--'; dumpsys battery 2>/dev/null | head -n 16; "
+        "echo '--CADB_BUILD--'; getprop ro.build.display.id 2>/dev/null";
+    uint8_t stdout_buffer[16384];
+    uint8_t stderr_buffer[512];
+    cadb_shell_v2_result_t shell_result = {0};
+    cadb_err_t err = CADB_ERR_INVALID_ARGUMENT;
+    uint64_t task_id = runner != NULL ? runner->next_id++ : 0u;
+    if (runner == NULL || out_metrics == NULL ||
+        (out_metrics->struct_size != 0u &&
+         out_metrics->struct_size < sizeof(*out_metrics))) {
+        goto done;
+    }
+    memset(out_metrics, 0, sizeof(*out_metrics));
+    out_metrics->struct_size = (uint32_t)sizeof(*out_metrics);
+    report_task_update(runner, task_id, CADB_TASK_QUERY_METRICS_V1,
+                       CADB_TASK_STAGE_QUERY_METRICS, CADB_TASK_RUNNING,
+                       CADB_OK, CADB_OK);
+    err = cadb_exec_shell_v2(runner->config.adb, kMetricsCmd, stdout_buffer,
+                             sizeof(stdout_buffer) - 1u, stderr_buffer,
+                             sizeof(stderr_buffer) - 1u, &shell_result, cancel);
+    if (err != CADB_OK) {
+        goto done;
+    }
+    stdout_buffer[shell_result.stdout_length] = '\0';
+    {
+        const char *sections[] = {"STAT", "MEM", "NET", "UP", "DF", "BAT", "BUILD"};
+        const char *markers[] = {
+            "--CADB_STAT--", "--CADB_MEM--", "--CADB_NET--", "--CADB_UP--",
+            "--CADB_DF--",   "--CADB_BAT--", "--CADB_BUILD--"
+        };
+        for (size_t i = 0u; i < 7u; ++i) {
+            const char *start = strstr((const char *)stdout_buffer, markers[i]);
+            const char *end = NULL;
+            char body[8192];
+            size_t len;
+            if (start == NULL) {
+                continue;
+            }
+            start += strlen(markers[i]);
+            if (*start == '\r') {
+                ++start;
+            }
+            if (*start == '\n') {
+                ++start;
+            }
+            if (i + 1u < 7u) {
+                end = strstr(start, markers[i + 1u]);
+            }
+            len = end != NULL ? (size_t)(end - start) : strlen(start);
+            if (len >= sizeof(body)) {
+                len = sizeof(body) - 1u;
+            }
+            memcpy(body, start, len);
+            body[len] = '\0';
+            parse_metrics_section(sections[i], body, out_metrics);
+        }
+    }
+done:
+    finish_task_with_id(out_task, CADB_TASK_QUERY_METRICS_V1,
+                        err == CADB_OK ? CADB_TASK_STAGE_COMPLETE
+                                       : CADB_TASK_STAGE_QUERY_METRICS,
+                        err, task_id);
+    return err;
+}
+
 cadb_err_t cadb_task_query_apps(
     cadb_task_runner_t *runner, const cadb_app_query_t *query,
     cadb_app_info_t *apps, size_t apps_capacity, size_t *out_count,

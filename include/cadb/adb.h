@@ -193,6 +193,28 @@ CADB_API cadb_err_t cadb_exec(cadb_t *adb, const char *service,
                               uint8_t *response, size_t capacity,
                               size_t *out_length, const cadb_cancel_t *cancel);
 
+typedef struct cadb_mirror_header {
+    uint16_t width;
+    uint16_t height;
+} cadb_mirror_header_t;
+
+typedef struct cadb_mirror_frame {
+    uint64_t pts_us;
+    uint32_t payload_size;
+    bool is_config;
+    bool is_keyframe;
+} cadb_mirror_frame_t;
+
+CADB_API cadb_err_t cadb_mirror_read_header(cadb_stream_t *stream,
+                                            cadb_mirror_header_t *out_header,
+                                            const cadb_cancel_t *cancel);
+
+CADB_API cadb_err_t cadb_mirror_read_frame(cadb_stream_t *stream,
+                                           uint8_t *payload_buffer,
+                                           size_t payload_capacity,
+                                           cadb_mirror_frame_t *out_frame,
+                                           const cadb_cancel_t *cancel);
+
 /**
  * Runs a command with the shell v2 protocol ("shell,v2:<command>") and
  * reports the remote exit code. stdout_buf / stderr_buf may be NULL with

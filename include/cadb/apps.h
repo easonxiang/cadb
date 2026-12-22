@@ -257,6 +257,38 @@ CADB_API cadb_err_t cadb_task_disable_app(
     cadb_task_command_output_t *out_output, const cadb_cancel_t *cancel,
     cadb_task_info_t *out_task);
 
+/** Launches a package's launcher activity for user 0. */
+CADB_API cadb_err_t cadb_task_launch_app(
+    cadb_task_runner_t *runner, const cadb_app_operation_t *request,
+    cadb_task_command_output_t *out_output, const cadb_cancel_t *cancel,
+    cadb_task_info_t *out_task);
+
+/** Force-stops a package for user 0. */
+CADB_API cadb_err_t cadb_task_force_stop_app(
+    cadb_task_runner_t *runner, const cadb_app_operation_t *request,
+    cadb_task_command_output_t *out_output, const cadb_cancel_t *cancel,
+    cadb_task_info_t *out_task);
+
+/**
+ * Clears cached data for a package (`pm clear --cache-only`).
+ * Returns CADB_ERR_NOT_SUPPORTED when the target device does not support
+ * `--cache-only`.
+ */
+CADB_API cadb_err_t cadb_task_clear_app_cache(
+    cadb_task_runner_t *runner, const cadb_app_operation_t *request,
+    cadb_task_command_output_t *out_output, const cadb_cancel_t *cancel,
+    cadb_task_info_t *out_task);
+
+/**
+ * Clears all application data for a package (`pm clear --user 0`).
+ * When allow_system_apps is false, system packages are rejected with
+ * CADB_ERR_PERMISSION_DENIED.
+ */
+CADB_API cadb_err_t cadb_task_clear_app_data(
+    cadb_task_runner_t *runner, const cadb_app_operation_t *request,
+    cadb_task_command_output_t *out_output, const cadb_cancel_t *cancel,
+    cadb_task_info_t *out_task);
+
 #ifdef __cplusplus
 }
 #endif

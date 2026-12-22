@@ -374,6 +374,36 @@ int main(void)
     assert(strstr(stdout_text, "device policy rejected") != NULL);
     assert(strstr(stderr_text, "Permission denied") != NULL);
 
+    peer.scenario = 0u;
+    assert(cadb_task_launch_app(runner, &operation, &output, NULL, &task) ==
+           CADB_OK);
+    assert(task.kind == CADB_TASK_LAUNCH_APP &&
+           strstr(peer.last_command, "monkey -p com.example.tv") ==
+               peer.last_command);
+    assert(cadb_task_force_stop_app(runner, &operation, &output, NULL, &task) ==
+           CADB_OK);
+    assert(task.kind == CADB_TASK_FORCE_STOP_APP &&
+           strstr(peer.last_command, "am force-stop --user 0 com.example.tv") ==
+               peer.last_command);
+    assert(cadb_task_clear_app_cache(runner, &operation, &output, NULL,
+                                     &task) == CADB_OK);
+    assert(task.kind == CADB_TASK_CLEAR_APP_CACHE &&
+           strstr(peer.last_command, "pm clear --cache-only com.example.tv") ==
+               peer.last_command);
+    operation.allow_system_apps = false;
+    operation.package_name = "com.android.tv";
+    assert(cadb_task_clear_app_data(runner, &operation, &output, NULL, &task) ==
+           CADB_ERR_PERMISSION_DENIED);
+    operation.package_name = "com.example.tv";
+    assert(cadb_task_clear_app_data(runner, &operation, &output, NULL, &task) ==
+           CADB_OK);
+    assert(task.kind == CADB_TASK_CLEAR_APP_DATA &&
+           strstr(peer.last_command, "pm clear --user 0 com.example.tv") ==
+               peer.last_command);
+    operation.package_name = "com.bad;id";
+    assert(cadb_task_launch_app(runner, &operation, &output, NULL, &task) ==
+           CADB_ERR_INVALID_ARGUMENT);
+
     peer.scenario = 1u;
     assert(cadb_task_query_apps(runner, &query, apps, 8u, &count, &truncated,
                                 NULL, &task) == CADB_OK);

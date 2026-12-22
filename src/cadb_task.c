@@ -947,7 +947,11 @@ static cadb_err_t run_app_mutation(cadb_task_runner_t *runner,
 
     report_task_update(runner, task_id, kind, stage, CADB_TASK_RUNNING,
                        CADB_OK, CADB_OK);
-    if (!request->allow_system_apps) {
+    bool check_system_protection =
+        strcmp(operation, "uninstall") == 0 ||
+        strcmp(operation, "disable") == 0 ||
+        strcmp(operation, "clear_data") == 0;
+    if (check_system_protection && !request->allow_system_apps) {
         err = get_package_listing(
             runner, "pm list packages --user 0 -s", system_packages,
             sizeof(system_packages), &system_length, &system_truncated, cancel);
@@ -974,9 +978,25 @@ static cadb_err_t run_app_mutation(cadb_task_runner_t *runner,
     } else if (strcmp(operation, "enable") == 0) {
         (void)snprintf(command, sizeof(command), "pm enable --user 0 %s",
                        request->package_name);
-    } else {
+    } else if (strcmp(operation, "disable") == 0) {
         (void)snprintf(command, sizeof(command), "pm disable-user --user 0 %s",
                        request->package_name);
+    } else if (strcmp(operation, "launch") == 0) {
+        (void)snprintf(command, sizeof(command),
+                       "monkey -p %s -c android.intent.category.LAUNCHER 1",
+                       request->package_name);
+    } else if (strcmp(operation, "force_stop") == 0) {
+        (void)snprintf(command, sizeof(command), "am force-stop --user 0 %s",
+                       request->package_name);
+    } else if (strcmp(operation, "clear_cache") == 0) {
+        (void)snprintf(command, sizeof(command), "pm clear --cache-only %s",
+                       request->package_name);
+    } else if (strcmp(operation, "clear_data") == 0) {
+        (void)snprintf(command, sizeof(command), "pm clear --user 0 %s",
+                       request->package_name);
+    } else {
+        err = CADB_ERR_INVALID_ARGUMENT;
+        goto done;
     }
     err = cadb_exec_shell_v2(runner->config.adb, command, stdout_buffer,
                              sizeof(stdout_buffer), stderr_buffer,
@@ -996,7 +1016,14 @@ static cadb_err_t run_app_mutation(cadb_task_runner_t *runner,
         if (shell_result.exit_code < 0) {
             err = CADB_ERR_PROTOCOL;
         } else if (shell_result.exit_code != 0) {
-            err = CADB_ERR_COMMAND_FAILED;
+            if (strcmp(operation, "clear_cache") == 0 &&
+                (strstr((const char *)stderr_buffer, "Unknown option") != NULL ||
+                 strstr((const char *)stdout_buffer, "Unknown option") != NULL ||
+                 strstr((const char *)stderr_buffer, "IllegalArgumentException") != NULL)) {
+                err = CADB_ERR_NOT_SUPPORTED;
+            } else {
+                err = CADB_ERR_COMMAND_FAILED;
+            }
         }
     }
 done:
@@ -1053,6 +1080,49 @@ cadb_err_t cadb_task_disable_app(
 {
     return task_mutate_app(runner, request, "disable", CADB_TASK_DISABLE_APP,
                            CADB_TASK_STAGE_DISABLE_APP, out_output, cancel,
+                           out_task);
+}
+
+cadb_err_t cadb_task_launch_app(
+    cadb_task_runner_t *runner, const cadb_app_operation_t *request,
+    cadb_task_command_output_t *out_output, const cadb_cancel_t *cancel,
+    cadb_task_info_t *out_task)
+{
+    return task_mutate_app(runner, request, "launch", CADB_TASK_LAUNCH_APP,
+                           CADB_TASK_STAGE_LAUNCH_APP, out_output, cancel,
+                           out_task);
+}
+
+cadb_err_t cadb_task_force_stop_app(
+    cadb_task_runner_t *runner, const cadb_app_operation_t *request,
+    cadb_task_command_output_t *out_output, const cadb_cancel_t *cancel,
+    cadb_task_info_t *out_task)
+{
+    return task_mutate_app(runner, request, "force_stop",
+                           CADB_TASK_FORCE_STOP_APP,
+                           CADB_TASK_STAGE_FORCE_STOP_APP, out_output, cancel,
+                           out_task);
+}
+
+cadb_err_t cadb_task_clear_app_cache(
+    cadb_task_runner_t *runner, const cadb_app_operation_t *request,
+    cadb_task_command_output_t *out_output, const cadb_cancel_t *cancel,
+    cadb_task_info_t *out_task)
+{
+    return task_mutate_app(runner, request, "clear_cache",
+                           CADB_TASK_CLEAR_APP_CACHE,
+                           CADB_TASK_STAGE_CLEAR_APP_CACHE, out_output, cancel,
+                           out_task);
+}
+
+cadb_err_t cadb_task_clear_app_data(
+    cadb_task_runner_t *runner, const cadb_app_operation_t *request,
+    cadb_task_command_output_t *out_output, const cadb_cancel_t *cancel,
+    cadb_task_info_t *out_task)
+{
+    return task_mutate_app(runner, request, "clear_data",
+                           CADB_TASK_CLEAR_APP_DATA,
+                           CADB_TASK_STAGE_CLEAR_APP_DATA, out_output, cancel,
                            out_task);
 }
 

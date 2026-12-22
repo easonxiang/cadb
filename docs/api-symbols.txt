@@ -38,11 +38,15 @@ cadb_sync_pull_file
 cadb_sync_push_file
 cadb_sync_remove_remote
 cadb_sync_stat
+cadb_task_clear_app_cache
+cadb_task_clear_app_data
 cadb_task_disable_app
 cadb_task_enable_app
 cadb_task_exec_command
+cadb_task_force_stop_app
 cadb_task_install_apk
 cadb_task_install_multiple
+cadb_task_launch_app
 cadb_task_query_app_metadata_v1
 cadb_task_query_app_metadata_v2
 cadb_task_query_apps

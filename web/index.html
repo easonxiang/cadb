@@ -183,9 +183,9 @@
               <li>TCP connection to device <code>adbd</code> (built-in POSIX and Winsock backends, or a custom transport)</li>
               <li>ADB framing, CNXN negotiation, callback AUTH, and up to 64 concurrent streams per session</li>
               <li>Remote shell, including Shell v2 exit status</li>
-              <li>SYNC push/pull/stat/list/remove, APK and split-APK install, app management, and single-connection TCP port forwarding</li>
+              <li>SYNC &amp; tar-stream/resumable transfer, APK and split-APK install, app management (list, metadata, launch, force-stop, clear cache/data, uninstall, enable/disable), structured device metrics (<code>cadb_task_query_metrics_v1</code>), mirror stream helpers (<code>cadb_mirror_read_header</code> / <code>cadb_mirror_read_frame</code>, frame format spec pending), and single-connection TCP port forwarding</li>
               <li>Optional <code>cadb-pairing</code> wireless-debugging protocol layer (host supplies TLS/SPAKE2/mDNS backends)</li>
-              <li>Official Swift (SPM) and Kotlin/Android bindings, plus explicit error codes, timeout, and cancellation APIs</li>
+              <li>Official Swift (SPM), Kotlin/Android (Maven Central), and Python (<code>ctypes</code>) bindings covering the v0.4.1 surface (newer 0.5.0-dev C APIs are C-only, bindings pending), plus explicit error codes, timeout, and cancellation APIs</li>
               <li>A single-binary <code>cadb</code> command line tool on libcadb: connect, shell, exec, push/pull/stat/list, APK and split-APK install, and TCP port forwarding (<a href="https://github.com/weenas/cadb/blob/main/docs/cli.md">docs/cli.md</a>)</li>
             </ul>
           </article>

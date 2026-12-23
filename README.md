@@ -22,7 +22,7 @@ A lightweight, dependency-free C11 library that connects directly to Android dev
 
 **Pure C11 · Small native core · C ABI for many languages · Caller-managed keys and TLS · Cancellable device tasks**
 
-The native library itself needs no virtual machine, garbage collector, interpreter, or C++ runtime. In a representative macOS arm64 Release build, the static archive was **34 KB** and the shared library **53 KB**; actual size varies by platform, toolchain, and build options.
+The native library itself needs no virtual machine, garbage collector, interpreter, or C++ runtime, keeping a small native footprint that varies by platform, toolchain, and build options.
 
 ```mermaid
 flowchart LR
@@ -38,7 +38,7 @@ flowchart LR
 
 - **No host ADB stack to ship or supervise** — link the C library into your app and connect directly to the device's ADB TCP endpoint.
 - **Keep security in your app** — ADB signing is provided through callbacks; TLS can use a platform transport. Private keys and trust policy stay with the host application.
-- **Build complete device workflows** — Shell v2, tar-streaming and resumable file/directory transfer with SYNC fallback and stat/list, APK and split APK (install-multiple) install, installed-app queries, app uninstall/enable/disable, device queries, key events, text input, and single-connection TCP port forwarding are available through one C ABI.
+- **Build complete device workflows** — Shell v2, tar-streaming and resumable file/directory transfer with SYNC fallback and stat/list, APK and split APK (install-multiple) install, installed-app queries, app launch/force-stop/clear-cache/clear-data/uninstall/enable/disable, device info and structured metrics (`cadb_task_query_metrics_v1`), key events, text input, mirror stream helpers (`cadb_mirror_read_header` / `cadb_mirror_read_frame`, frame format spec pending), and single-connection TCP port forwarding are available through one C ABI.
 - **Own timeouts and cancellation** — network operations accept timeouts and a thread-safe cancellation token; transports are injectable for platform integration and tests.
 
 Use cadb from **C/C++, Swift/Objective-C, Android JNI, Flutter/Dart FFI, React Native native modules, Rust, or Python**. Swift, Kotlin/Android, and Python have official bindings (see below); the other language examples include the required bridge/FFI layer and are integration starting points, not zero-setup bindings.
@@ -51,15 +51,21 @@ the optional cadb-pairing module is not included) and provides a
 type-safe async wrapper: connect, shell v2, SYNC push/pull/stat/list/remove,
 APK and split-APK install, TCP streams and single-connection port
 forwarding, with Swift task cancellation wired to cadb cancellation
-tokens. See [bindings/swift/README.md](bindings/swift/README.md).
+tokens. Covers the v0.4.1 session, SYNC, install, and forwarding
+surface; newer 0.5.0-dev C APIs (app tasks, `cadb_task_query_metrics_v1`,
+and `cadb_mirror_read_header`/`cadb_mirror_read_frame`) are currently
+C-only (Swift binding pending). See [bindings/swift/README.md](bindings/swift/README.md).
 
 ### Kotlin/Android
 
 The Android library in `bindings/kotlin` builds the same C core into an
 AAR via `externalNativeBuild` CMake with a thin JNI shim, and exposes a
-coroutines API mirroring the Swift surface (connect, shell v2, SYNC
+coroutines API covering the v0.4.1 surface (connect, shell v2, SYNC
 push/pull/stat/list/remove, APK and split-APK install, TCP streams and
-single-connection port forwarding). It is published to Maven Central
+single-connection port forwarding). Newer 0.5.0-dev C APIs (app tasks,
+`cadb_task_query_metrics_v1`, and
+`cadb_mirror_read_header`/`cadb_mirror_read_frame`) are currently
+C-only (Kotlin binding pending). It is published to Maven Central
 (first release: v0.4.1). With `mavenCentral()` in your repositories:
 
 ```kotlin
@@ -75,9 +81,12 @@ See [bindings/kotlin/README.md](bindings/kotlin/README.md).
 
 The Python binding in `bindings/python` is a thin, typed `ctypes`
 wrapper over the libcadb shared library (standard library only),
-mirroring the Swift/Kotlin surface: connect, shell v2, exec, SYNC
-push/pull/stat/list/remove, and APK and split-APK install, with
-progress handlers and cancellation tokens. It is not yet published to
+covering the v0.4.1 session, shell v2, exec, SYNC
+push/pull/stat/list/remove, and APK and split-APK install surface, with
+progress handlers and cancellation tokens. TCP forwarding and newer
+0.5.0-dev C APIs (app tasks, `cadb_task_query_metrics_v1`, and
+`cadb_mirror_read_header`/`cadb_mirror_read_frame`) are currently
+C-only (Python binding pending). It is not yet published to
 PyPI; install it from a checkout and point `CADB_LIBRARY` at a shared
 libcadb build. See [bindings/python/README.md](bindings/python/README.md).
 
@@ -100,6 +109,7 @@ several devices online. See [docs/cli.md](docs/cli.md).
 - **Application-ready shell**: Shell v2 captures stdout/stderr separately and returns the device command's exit status.
 - **File and APK workflows**: `cadb_transfer_push/pull` move files and directory trees by streaming a ustar archive through the device `tar` over shell v2 (falling back to recursive SYNC), and single files can transfer resumably via a verified `.cadb-part` staging file (see [docs/transfer.md](docs/transfer.md)); SYNC itself pushes and pulls files in chunks up to 65536 bytes, reports progress, supports cancellation, stats and lists remote paths, and best-effort cleans up failed transfers (remote partial on push, local partial on pull); APK tasks report task-ID-scoped transfer progress (aggregated across splits for install-multiple), install/cleanup stage updates, and cleanup errors.
 - **TCP port forwarding**: `cadb_open_tcp_stream()` opens the device `tcp:<port>` service; `cadb_tcp_forward()` bridges one host-accepted local connection to a device port (the `tcpForward(hostPort, targetPort)` equivalent for a single client), honoring ADB flow control, local half-close, cancellation, and byte-count reporting. Listening/accepting stays with the host; concurrent clients may forward over separate streams of the same session from separate threads.
+- **Structured device metrics and mirror stream helpers**: `cadb_task_query_metrics_v1()` reads CPU ticks, memory, network counters, `/data` storage, battery, uptime, and build ID in one shell v2 roundtrip with per-section `*_available` flags (see [Device metrics](docs/device-metrics.md)). `cadb_mirror_read_header()` and `cadb_mirror_read_frame()` read mirror stream headers and frames (the wire frame format specification is pending).
 - **Portable C API**: Opaque handles and a C ABI designed for C++, Swift/Objective-C, JNI, and FFI callers.
 - **Pluggable networking**: Built-in POSIX TCP on macOS/Linux/Android/iOS, built-in Winsock TCP on Windows, or a caller-provided transport for platform sockets, TLS, and deterministic tests.
 
@@ -124,8 +134,11 @@ To keep the library small, auditable, and MIT-pure, `cadb` intentionally exclude
 ## Remote Android App Management
 
 `include/cadb/apps.h` adds task-based APIs for listing apps installed for
-Android's primary user (user 0), uninstalling a package for that user, and
-enabling or disabling a package. These commands use ADB shell through cadb;
+Android's primary user (user 0), querying metadata/icons/storage, and
+managing packages: `cadb_task_uninstall_app`, `cadb_task_enable_app`,
+`cadb_task_disable_app`, `cadb_task_launch_app`,
+`cadb_task_force_stop_app`, `cadb_task_clear_app_cache`, and
+`cadb_task_clear_app_data`. These commands use ADB shell through cadb;
 they do not implement a second ADB protocol. The task runner can be created
 with only an ADB handle for these shell-only operations. Existing APK install
 still requires a SYNC handle and keeps its existing API and behavior.
@@ -179,12 +192,17 @@ shell identity to query `PACKAGE_USAGE_STATS`; otherwise the affected fields
 are unavailable with a per-item error. Ownership, limits, compatibility notes,
 and an example are documented in [Installed app metadata](docs/app-metadata.md).
 
-By default, uninstall/enable/disable first check the system-package listing and
+By default, `cadb_task_uninstall_app`, `cadb_task_disable_app`, and
+`cadb_task_clear_app_data` first check the system-package listing and
 refuse a package identified as a system app with
 `CADB_ERR_PERMISSION_DENIED`. If this check fails or its output is incomplete,
 the operation fails closed. `allow_system_apps` is an explicit opt-in to issue
 the command for system packages; ordinary ADB shell access still cannot bypass
-device policy, protected-package restrictions, or OEM limitations. Android
+device policy, protected-package restrictions, or OEM limitations.
+`cadb_task_enable_app`, `cadb_task_launch_app`, `cadb_task_force_stop_app`,
+and `cadb_task_clear_app_cache` do not run the system-package guard;
+`cadb_task_clear_app_cache` returns `CADB_ERR_NOT_SUPPORTED` when the target
+device does not support `pm clear --cache-only`. Android
 does not provide a reliable generic distinction between “critical” and
 “non-critical” system packages, so CADB protects all packages classified as
 system apps by default. These operations target user 0 only; they do not manage
@@ -232,7 +250,7 @@ cadb/
 ├── packaging/                  # Draft Homebrew formula and vcpkg overlay port
 ├── include/cadb/               # Public C11 headers (C++ & FFI compatible)
 │   ├── cadb.h                  # Umbrella header
-│   ├── adb.h                   # Framing, CNXN/AUTH/STLS handshake, streams, exec
+│   ├── adb.h                   # Framing, CNXN/AUTH/STLS handshake, streams, exec, mirror helpers
 │   ├── discovery.h             # IPv4 range TCP probing
 │   ├── forward.h               # TCP stream and single-connection port forwarding
 │   ├── pairing.h               # Optional wireless-debugging pairing layer
@@ -240,8 +258,8 @@ cadb/
 │   ├── net.h                   # Transport abstraction & built-in backend hook
 │   ├── sync.h                  # SYNC file transfer
 │   ├── transfer.h              # Tar streaming + resumable transfer
-│   ├── task.h                  # APK install, device query, key/text helpers
-│   ├── apps.h                  # Installed-app query and package management
+│   ├── task.h                  # APK install, device query and metrics, key/text helpers
+│   ├── apps.h                  # Installed-app query, metadata, and package management
 │   ├── types.h                 # Error codes, structs, cadb_cancel_t
 │   └── version.h               # Version macros & accessors
 ├── src/                        # Internal implementation (never installed)

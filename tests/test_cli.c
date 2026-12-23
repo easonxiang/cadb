@@ -876,7 +876,7 @@ int main(void)
     /* version / help / usage / pair placeholder: no device needed. */
     code = run_cli("version");
     assert(code == 0);
-    expect_contains("cadb 0.4.1");
+    expect_contains("cadb 0.5.0");
     code = run_cli("--help");
     assert(code == 0);
     expect_contains("A lightweight ADB client in C11 \u2014 connect, "
@@ -1022,7 +1022,7 @@ int main(void)
     assert(code == 0);
     code = run_cli("--version");
     assert(code == 0);
-    expect_contains("cadb 0.4.1");
+    expect_contains("cadb 0.5.0");
     code = run_cli("");
     assert(code == 2);
     code = run_cli("--bogus version");

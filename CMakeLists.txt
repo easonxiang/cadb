@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 
 project(cadb
-    VERSION 0.4.1
+    VERSION 0.5.0
     DESCRIPTION "Lightweight C11 client library for talking directly to adbd over TCP"
     LANGUAGES C
 )

@@ -67,7 +67,9 @@ See `bindings/kotlin/README.md`.
 ## Python (ctypes)
 
 The binding in `bindings/python` is a pure-Python `ctypes` wrapper
-over the libcadb shared library, mirroring the Swift/Kotlin surface.
+over the libcadb shared library covering the v0.4.1 session, shell v2,
+exec, SYNC, and APK/split-APK install surface (TCP forwarding and newer
+0.5.0-dev C APIs are C-only, bindings pending).
 It is not yet published to PyPI; install it from a checkout
 (`pip install -e bindings/python`) and point `CADB_LIBRARY` at a
 shared libcadb build (`-DBUILD_SHARED_LIBS=ON`), or install libcadb

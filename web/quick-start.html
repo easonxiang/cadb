@@ -139,14 +139,14 @@ ctest --test-dir build --output-on-failure</code></pre>
         <section class="guide-section" id="integrate" aria-labelledby="integrate-title">
           <p class="eyebrow">05 / Application integration</p>
           <h2 id="integrate-title">Link cadb from your CMake project</h2>
-          <p>Fetch a reviewed, immutable cadb commit and link your target against <code>cadb::cadb</code>. This example pins the commit currently tagged <code>v0.4.0</code>:</p>
+          <p>Fetch a reviewed, immutable cadb commit and link your target against <code>cadb::cadb</code>. This example pins the commit currently tagged <code>v0.4.1</code>:</p>
           <div class="code-panel guide-code">
             <div class="code-header"><div><span class="code-kind code-kind-amber">CMAKE</span><h3>FetchContent</h3></div><button class="copy-button" type="button" data-copy="cmake-example" hidden>Copy</button></div>
             <pre><code id="cmake-example" data-language="cmake">include(FetchContent)
 
 FetchContent_Declare(cadb
     GIT_REPOSITORY https://github.com/weenas/cadb.git
-    GIT_TAG        bc8fa7580acb48dfae3af814e0891f557cda1684
+    GIT_TAG        3b7ab458a9dc95855c6a13723a4bec999e0a88f1
 )
 FetchContent_MakeAvailable(cadb)
 

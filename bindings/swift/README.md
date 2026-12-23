@@ -37,6 +37,13 @@ client.close()
   cadb never stores private keys.
 - Wireless-debugging pairing (SPAKE2/TLS, `cadb-pairing`) is not part of
   this binding yet; pair out of band and use the session APIs above.
+- API coverage: covers the v0.4.1 session, shell/exec, SYNC, APK /
+  split-APK install, and TCP forwarding surface (`connect`, `shell`,
+  `exec`, `push`, `pull`, `stat`, `list`, `removeRemote`, `install`,
+  `installMultiple`, `openTCPStream`, `forward`). Newer 0.5.0-dev C APIs
+  (app management tasks, `cadb_task_query_metrics_v1`, and
+  `cadb_mirror_read_header`/`cadb_mirror_read_frame`) are currently
+  C-only; Swift wrappers are pending.
 - Operations on different streams may run concurrently; `close()` must
   not race in-flight operations. After a protocol error or a
   cancelled/timed-out write, discard the client and reconnect.

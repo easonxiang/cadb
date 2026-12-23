@@ -4,13 +4,32 @@ All notable changes to cadb are documented here. cadb is pre-1.0: the
 public API is not frozen yet (see
 [docs/api-stability.md](docs/api-stability.md)).
 
-## 0.4.1 (unreleased)
+## 0.5.0 (unreleased)
 
-Release preparation only so far: the version is bumped to 0.4.1 in the
-library, CLI, bindings, docs, and website, but no `v0.4.1` tag or
-GitHub Release exists yet. The Homebrew formula stays pinned to the
-v0.4.0 tarball until the tag is created and its `sha256` is updated
-(see [docs/distribution.md](docs/distribution.md)).
+Development on `main` toward `0.5.0` (no `v0.5.0` tag or GitHub
+Release exists yet). Changes since v0.4.1:
+
+- Apps: structured app task APIs `cadb_task_launch_app`,
+  `cadb_task_force_stop_app`, `cadb_task_clear_app_cache`, and
+  `cadb_task_clear_app_data` (#73). `clear_data` enforces the same
+  system-app protection as `uninstall`/`disable` (`allow_system_apps`
+  opt-in); `clear_cache` returns `CADB_ERR_NOT_SUPPORTED` when the
+  device lacks `pm clear --cache-only`.
+- Metrics: `cadb_task_query_metrics_v1` and `cadb_device_metrics_v1_t`
+  for structured CPU, memory, network, `/data` storage, battery,
+  uptime, and build ID queries in a single shell v2 roundtrip (#74).
+- Mirroring: `cadb_mirror_read_header` and `cadb_mirror_read_frame`
+  stream helpers (#75); wire frame format specification is pending.
+- Docs: Maven Central usage and badge (#72); documentation alignment
+  for v0.4.1 release and 0.5.0 development APIs (C-only for #73–#75,
+  bindings pending).
+
+## 0.4.1 (2026-12-21)
+
+Published release with `v0.4.1` tag, prebuilt archives, `.deb`
+packages, and Maven Central `com.weenas:cadb-android:0.4.1`. See the
+[v0.4.1 release](https://github.com/weenas/cadb/releases/tag/v0.4.1)
+for details.
 
 Changes since v0.4.0:
 

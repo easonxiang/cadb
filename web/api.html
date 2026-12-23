@@ -181,14 +181,14 @@
 <article class="api-entry">
 <p class="api-signature"><strong><code>CADB_VERSION_MAJOR</code>, <code>CADB_VERSION_MINOR</code>, <code>CADB_VERSION_PATCH</code></strong></p>
 <dl class="api-details">
-<div><dt>Definition</dt><dd><code>0</code>, <code>2</code>, <code>0</code></dd></div>
+<div><dt>Definition</dt><dd><code>0</code>, <code>5</code>, <code>0</code></dd></div>
 <div><dt>Use</dt><dd>Compile-time version components from <code>version.h</code>.</dd></div>
 </dl>
 </article>
 <article class="api-entry">
 <p class="api-signature"><strong><code>CADB_VERSION_STRING</code></strong></p>
 <dl class="api-details">
-<div><dt>Definition</dt><dd><code>"0.4.1"</code></dd></div>
+<div><dt>Definition</dt><dd><code>"0.5.0"</code></dd></div>
 <div><dt>Use</dt><dd>Compile-time version string.</dd></div>
 </dl>
 </article>
@@ -628,6 +628,20 @@
 <div><dt>Return / output</dt><dd>Error code; result reports bytes delivered each way and which side closed first.</dd></div>
 </dl>
 </article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_mirror_read_header(cadb_stream_t *stream, cadb_mirror_header_t *out_header, const cadb_cancel_t *cancel)</code></strong></p>
+<dl class="api-details">
+<div><dt>Contract</dt><dd>Reads the stream header (<code>width</code>, <code>height</code>) from an open mirror stream into <code>cadb_mirror_header_t</code>. Currently C-only (bindings pending); wire frame format specification is pending.</dd></div>
+<div><dt>Return / output</dt><dd>Error code; populates <code>*out_header</code> on success.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_mirror_read_frame(cadb_stream_t *stream, uint8_t *payload_buffer, size_t payload_capacity, cadb_mirror_frame_t *out_frame, const cadb_cancel_t *cancel)</code></strong></p>
+<dl class="api-details">
+<div><dt>Contract</dt><dd>Reads the next mirror frame metadata (<code>pts_us</code>, <code>payload_size</code>, <code>is_config</code>, <code>is_keyframe</code>) and payload bytes into <code>payload_buffer</code>. Currently C-only (bindings pending); wire frame format specification is pending.</dd></div>
+<div><dt>Return / output</dt><dd>Error code; populates <code>*out_frame</code> and payload buffer.</dd></div>
+</dl>
+</article>
 </div>
           <p>AUTH signing callback receives the 20-byte SHA-1 challenge and must sign it directly as RSA PKCS#1 v1.5 DigestInfo(SHA-1), without hashing it again. Public-key callback returns the ADB-encoded key without a NUL terminator; cadb appends one. Private-key storage remains with the caller.</p>
         </section>
@@ -676,6 +690,18 @@
 <p class="api-signature"><strong><code>cadb_err_t cadb_sync_remove_remote(cadb_sync_t *sync, const char *remote_path, const cadb_cancel_t *cancel)</code></strong></p>
 <dl class="api-details">
 <div><dt>Contract and return values</dt><dd>Removes a remote path using Shell v2; nonzero remote exit returns <code>CADB_ERR_COMMAND_FAILED</code>.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_transfer_push(cadb_t *adb, const char *local_path, const char *remote_path, const cadb_transfer_options_t *options, const cadb_cancel_t *cancel, cadb_transfer_result_t *result)</code></strong></p>
+<dl class="api-details">
+<div><dt>Contract and return values</dt><dd>Declared in <code>transfer.h</code>. Pushes a local file or directory tree to <code>remote_path</code> via ustar streaming over Shell v2 with optional recursive SYNC fallback (<code>CADB_TRANSFER_AUTO</code>) and single-file resume staging (<code>CADB_TRANSFER_FLAG_RESUME</code>). <code>options</code> and <code>result</code> may be NULL.</dd></div>
+</dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_transfer_pull(cadb_t *adb, const char *remote_path, const char *local_path, const cadb_transfer_options_t *options, const cadb_cancel_t *cancel, cadb_transfer_result_t *result)</code></strong></p>
+<dl class="api-details">
+<div><dt>Contract and return values</dt><dd>Declared in <code>transfer.h</code>. Pulls a remote file or directory tree to <code>local_path</code> via ustar streaming over Shell v2 with optional recursive SYNC fallback and single-file resume staging (<code>CADB_TRANSFER_FLAG_RESUME</code>). <code>options</code> and <code>result</code> may be NULL.</dd></div>
 </dl>
 </article>
 </div>
@@ -736,6 +762,13 @@
 <div><dt>Output / special result</dt><dd>Task result distinguishes library errors from command outcome.</dd></div>
 </dl>
 </article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_task_query_metrics_v1(cadb_task_runner_t *runner, const cadb_cancel_t *cancel, cadb_device_metrics_v1_t *out_metrics, cadb_task_info_t *out_task)</code></strong></p>
+<dl class="api-details">
+<div><dt>Purpose</dt><dd>Queries structured device metrics (CPU ticks, memory, network counters, <code>/data</code> storage, battery, uptime, and build ID) in a single Shell v2 roundtrip. Currently C-only (bindings pending).</dd></div>
+<div><dt>Output / special result</dt><dd>Fills <code>cadb_device_metrics_v1_t</code> (<code>struct_size</code> must be <code>0</code> or <code>&gt;= sizeof(cadb_device_metrics_v1_t)</code>). Each section has an independent <code>*_available</code> boolean; missing or unparseable sections leave <code>*_available</code> false without fabricating values.</dd></div>
+</dl>
+</article>
 </div>
           <article class="api-entry">
 <p class="api-signature"><strong><code>cadb_task_query_apps / cadb_task_query_app_metadata_v1 / cadb_task_query_app_metadata_v2</code></strong></p>
@@ -743,7 +776,23 @@
 </article>
 <article class="api-entry">
 <p class="api-signature"><strong><code>cadb_task_uninstall_app / cadb_task_enable_app / cadb_task_disable_app</code></strong></p>
-<dl class="api-details"><div><dt>Purpose</dt><dd>Declared in <code>apps.h</code>. Uninstall/enable/disable a package for user 0; system packages are refused by default (fail closed) unless explicitly allowed.</dd></div></dl>
+<dl class="api-details"><div><dt>Purpose</dt><dd>Declared in <code>apps.h</code>. Uninstall/enable/disable a package for user 0; <code>uninstall</code> and <code>disable</code> refuse system packages by default (fail closed) unless <code>allow_system_apps</code> is true.</dd></div></dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_task_launch_app(cadb_task_runner_t *runner, const cadb_app_operation_t *request, cadb_task_command_output_t *out_output, const cadb_cancel_t *cancel, cadb_task_info_t *out_task)</code></strong></p>
+<dl class="api-details"><div><dt>Purpose</dt><dd>Declared in <code>apps.h</code>. Launches a package's launcher activity for user 0. Currently C-only (bindings pending).</dd></div></dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_task_force_stop_app(cadb_task_runner_t *runner, const cadb_app_operation_t *request, cadb_task_command_output_t *out_output, const cadb_cancel_t *cancel, cadb_task_info_t *out_task)</code></strong></p>
+<dl class="api-details"><div><dt>Purpose</dt><dd>Declared in <code>apps.h</code>. Force-stops a package for user 0. Currently C-only (bindings pending).</dd></div></dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_task_clear_app_cache(cadb_task_runner_t *runner, const cadb_app_operation_t *request, cadb_task_command_output_t *out_output, const cadb_cancel_t *cancel, cadb_task_info_t *out_task)</code></strong></p>
+<dl class="api-details"><div><dt>Purpose</dt><dd>Declared in <code>apps.h</code>. Clears cached data (<code>pm clear --cache-only</code>); returns <code>CADB_ERR_NOT_SUPPORTED</code> if the device lacks <code>--cache-only</code>. Currently C-only (bindings pending).</dd></div></dl>
+</article>
+<article class="api-entry">
+<p class="api-signature"><strong><code>cadb_err_t cadb_task_clear_app_data(cadb_task_runner_t *runner, const cadb_app_operation_t *request, cadb_task_command_output_t *out_output, const cadb_cancel_t *cancel, cadb_task_info_t *out_task)</code></strong></p>
+<dl class="api-details"><div><dt>Purpose</dt><dd>Declared in <code>apps.h</code>. Clears all application data for user 0 (<code>pm clear --user 0</code>); refuses system packages with <code>CADB_ERR_PERMISSION_DENIED</code> unless <code>allow_system_apps</code> is true. Currently C-only (bindings pending).</dd></div></dl>
 </article>
 <p>The progress callback runs synchronously during APK transfer; a non-OK status cancels and propagates. The update callback observes transfer/install/cleanup/final stages and cannot alter execution. Never block the callback waiting on work that needs the current task thread.</p>
         </section>

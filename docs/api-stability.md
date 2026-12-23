@@ -9,7 +9,8 @@ versioned with the library and follow the same policy.
 ## Versioning
 
 libcadb follows [Semantic Versioning](https://semver.org/). It is
-currently **pre-1.0** (0.4.1): the API still needs broader use and
+currently **pre-1.0** (`0.5.0` in development on `main`, latest release
+`v0.4.1`): the API still needs broader use and
 testing before it is frozen, so compatibility rules are the SemVer
 0.x rules:
 
@@ -27,7 +28,7 @@ The version is available at compile time (`CADB_VERSION_MAJOR/MINOR/PATCH`,
 `CADB_VERSION_STRING` in `<cadb/version.h>`) and at run time
 (`cadb_version_string()`, `cadb_version_number()`).
 
-Downstream projects should pin an immutable release tag (e.g. `v0.4.0`)
+Downstream projects should pin an immutable release tag (e.g. `v0.4.1`)
 or a full commit SHA; do not track the moving `main` branch.
 
 ## ABI rules

@@ -41,7 +41,7 @@ creating it is a one-time maintainer step:
    cp packaging/homebrew/cadb.rb homebrew-tap/Formula/cadb.rb
    cd homebrew-tap
    git add Formula/cadb.rb
-   git commit -m "cadb 0.4.0"
+   git commit -m "cadb 0.4.1"
    git push origin main
    ```
 

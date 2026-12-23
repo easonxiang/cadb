@@ -3,8 +3,13 @@
 Official Kotlin/Android binding for cadb. The Android library (AAR) in
 `cadb-android/` compiles the C core from the repository root via
 `externalNativeBuild` CMake — no copied sources — with a thin JNI shim
-(`src/main/cpp/cadb_jni.c`) that only marshals values. The Kotlin API
-mirrors the Swift binding surface.
+(`src/main/cpp/cadb_jni.c`) that only marshals values. It exposes the
+v0.4.1 `CadbClient` coroutines API (`connect`, `shell`, `exec`, `push`,
+`pull`, `stat`, `list`, `removeRemote`, `install`, `installMultiple`,
+`openTcpStream`, `forward`). Newer 0.5.0-dev C APIs (app management
+tasks, `cadb_task_query_metrics_v1`, and
+`cadb_mirror_read_header`/`cadb_mirror_read_frame`) are currently C-only;
+Kotlin wrappers are pending.
 
 ## Use
 

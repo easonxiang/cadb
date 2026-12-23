@@ -1,5 +1,5 @@
-# Homebrew formula for cadb (libcadb + the cadb CLI), published via the
-# weenas/homebrew-tap tap:
+# Homebrew formula for cadb (libcadb + the cadb CLI), intended for the
+# weenas/homebrew-tap tap (pending creation; not yet published):
 #   brew install weenas/tap/cadb
 # This file is the source of truth; copy it to Formula/cadb.rb in the tap
 # repository on every release. See README.md in this directory for the tap
@@ -9,8 +9,8 @@
 class Cadb < Formula
   desc "Lightweight ADB client in C11: connect, shell, transfer, install"
   homepage "https://cadb.weenas.com"
-  url "https://github.com/weenas/cadb/archive/refs/tags/v0.4.0.tar.gz"
-  sha256 "37f03adcad98d3736ac99ce9aab0294e43d0799701c494ce73a681a5216d4d06"
+  url "https://github.com/weenas/cadb/archive/refs/tags/v0.4.1.tar.gz"
+  sha256 "50c3cd2a528ed16b479a70343811cae5a9dcf5a328a16923dab1bf39dce357c5"
   license "MIT"
   head "https://github.com/weenas/cadb.git", branch: "main"
 

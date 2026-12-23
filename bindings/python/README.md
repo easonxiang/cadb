@@ -3,9 +3,14 @@
 Official Python binding for cadb. It is a thin, typed `ctypes` wrapper
 over the libcadb shared library — the same C core the Swift and
 Kotlin/Android bindings use, with no copied sources and no second
-protocol implementation. The API mirrors those bindings: connect,
-shell v2, exec, SYNC push/pull/stat/list/remove, and APK / split-APK
-install, with progress handlers and cancellation tokens.
+protocol implementation. It covers the v0.4.1 session, shell v2, exec,
+SYNC push/pull/stat/list/remove, and APK / split-APK install surface
+(`connect`, `shell`, `exec`, `push`, `pull`, `stat`, `list_dir`,
+`remove_remote`, `install`, `install_multiple`), with progress handlers
+and cancellation tokens. TCP port forwarding and newer 0.5.0-dev C APIs
+(app management tasks, `cadb_task_query_metrics_v1`, and
+`cadb_mirror_read_header`/`cadb_mirror_read_frame`) are not exposed yet
+(currently C-only; Python wrappers are pending).
 
 Why `ctypes` instead of a C extension: the public C ABI is already
 FFI-shaped (opaque handles, plain structs, callbacks), so a C

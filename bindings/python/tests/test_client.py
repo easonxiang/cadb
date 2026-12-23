@@ -53,7 +53,7 @@ class FakeLibrary:
 
     # version / errors
     def cadb_version_string(self):
-        return b"0.4.1"
+        return b"0.5.0"
 
     def cadb_version_number(self):
         return (0 << 16) | (4 << 8) | 0
@@ -422,11 +422,11 @@ class ClientTest(unittest.TestCase):
             self.assertFalse(token.is_triggered)
 
     def test_error_mapping_and_version(self):
-        self.assertEqual(CadbClient.library_version(library=self.lib), "0.4.1")
+        self.assertEqual(CadbClient.library_version(library=self.lib), "0.5.0")
         error = CadbError(ErrorCode.PERMISSION_DENIED)
         self.assertEqual(error.name, "CADB_ERR_PERMISSION_DENIED")
         self.assertIn("13", str(error))
-        self.assertEqual(cadb.__version__, "0.4.1")
+        self.assertEqual(cadb.__version__, "0.5.0")
 
 
 if __name__ == "__main__":

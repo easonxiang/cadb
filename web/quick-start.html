@@ -7,13 +7,13 @@
   <link rel="icon" href="branding/favicon.svg" type="image/svg+xml">
   <link rel="alternate icon" href="branding/favicon.ico" sizes="any">
   <meta name="description" content="Build cadb, connect to an Android device over TCP, and integrate the C11 API. Includes authentication, transport, and troubleshooting notes.">
-  <link rel="canonical" href="https://cadb.weenas.com/quick-start.html">
+  <link rel="canonical" href="https://cadb.weenas.com/quick-start">
   <link rel="describedby" href="https://cadb.weenas.com/llms.txt">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="cadb">
   <meta property="og:title" content="Quick Start — cadb">
   <meta property="og:description" content="Build cadb, connect to an Android device over TCP, and integrate the C11 API. Includes authentication, transport, and troubleshooting notes.">
-  <meta property="og:url" content="https://cadb.weenas.com/quick-start.html">
+  <meta property="og:url" content="https://cadb.weenas.com/quick-start">
   <meta property="og:image" content="https://cadb.weenas.com/branding/cadb-logo-dark-512.png">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="512">
@@ -30,18 +30,18 @@
 
   <header class="site-header">
     <div class="container header-inner">
-      <a class="brand" href="index.html" aria-label="cadb home">
+      <a class="brand" href="/" aria-label="cadb home">
         <img class="brand-logo" src="branding/cadb-logo-dark.svg" alt="">
         <span class="brand-name">cadb</span>
       </a>
       <nav class="main-nav" aria-label="Main navigation">
-        <a href="quick-start.html" aria-current="page">Quick Start</a>
-        <a href="samples.html#authenticated-cli">Samples</a>
-        <a href="api.html#overview">API</a>
-        <a href="index.html#architecture">Architecture</a>
-        <a href="index.html#comparison">Comparison</a>
-        <a href="index.html#scope">Scope</a>
-        <a href="index.html#ecosystem">Ecosystem</a>
+        <a href="/quick-start" aria-current="page">Quick Start</a>
+        <a href="/samples#authenticated-cli">Samples</a>
+        <a href="/api#overview">API</a>
+        <a href="/#architecture">Architecture</a>
+        <a href="/#comparison">Comparison</a>
+        <a href="/#scope">Scope</a>
+        <a href="/#ecosystem">Ecosystem</a>
         <a class="nav-github" href="https://github.com/weenas/cadb" target="_blank" rel="noreferrer">GitHub <span aria-hidden="true">↗</span></a>
       </nav>
     </div>
@@ -81,7 +81,7 @@
           <p class="eyebrow">00 / Overview</p>
           <h2 id="overview-title">What you'll build</h2>
           <p>You'll compile the cadb library and its example program, connect directly to an Android Debug Bridge daemon (<code>adbd</code>) over TCP, then run a shell command. The complete example owns the TCP socket and releases every resource on exit.</p>
-          <div class="guide-callout"><span class="callout-mark" aria-hidden="true">i</span><p><strong>Just need a tool, not a library?</strong> The build also produces the single-binary <code>cadb</code> CLI (<code>./build/cli/cadb --help</code>): connect, shell, push/pull, install, and port forwarding with no host adb server. See <a href="samples.html#cli">Samples</a> and <a href="https://github.com/weenas/cadb/blob/main/docs/cli.md">docs/cli.md</a>.</p></div>
+          <div class="guide-callout"><span class="callout-mark" aria-hidden="true">i</span><p><strong>Just need a tool, not a library?</strong> The build also produces the single-binary <code>cadb</code> CLI (<code>./build/cli/cadb --help</code>): connect, shell, push/pull, install, and port forwarding with no host adb server. See <a href="/samples#cli">Samples</a> and <a href="https://github.com/weenas/cadb/blob/main/docs/cli.md">docs/cli.md</a>.</p></div>
           <div class="guide-callout"><span class="callout-mark" aria-hidden="true">i</span><p><strong>Start with an unauthenticated development endpoint.</strong> The zero-dependency sample deliberately does not implement RSA AUTH, TLS, wireless pairing, or device discovery. Later sections explain how the host app supplies those platform features.</p></div>
         </section>
 
@@ -284,11 +284,11 @@ cadb_config_t config = {
           <p class="eyebrow">09 / Continue</p>
           <h2 id="next-steps-title">Go further with cadb</h2>
           <div class="next-links">
-            <a href="api.html#overview"><span>01</span><strong>API reference</strong><span aria-hidden="true">→</span></a>
-            <a href="samples.html#authenticated-cli"><span>02</span><strong>Authenticated CLI sample</strong><span aria-hidden="true">→</span></a>
-            <a href="samples.html#language-integration"><span>03</span><strong>Language integration examples</strong><span aria-hidden="true">→</span></a>
+            <a href="/api#overview"><span>01</span><strong>API reference</strong><span aria-hidden="true">→</span></a>
+            <a href="/samples#authenticated-cli"><span>02</span><strong>Authenticated CLI sample</strong><span aria-hidden="true">→</span></a>
+            <a href="/samples#language-integration"><span>03</span><strong>Language integration examples</strong><span aria-hidden="true">→</span></a>
             <a href="https://github.com/weenas/cadb/blob/main/docs/integration.md"><span>04</span><strong>Integration guide (CMake, pkg-config, SPM, Maven)</strong><span aria-hidden="true">→</span></a>
-            <a href="index.html"><span>05</span><strong>Back to the cadb homepage</strong><span aria-hidden="true">→</span></a>
+            <a href="/"><span>05</span><strong>Back to the cadb homepage</strong><span aria-hidden="true">→</span></a>
           </div>
         </section>
       </article>
@@ -297,12 +297,12 @@ cadb_config_t config = {
 
   <footer class="site-footer">
     <div class="container footer-main">
-      <a class="brand footer-brand" href="index.html" aria-label="cadb home"><img class="brand-logo" src="branding/cadb-logo-dark.svg" alt=""></a>
+      <a class="brand footer-brand" href="/" aria-label="cadb home"><img class="brand-logo" src="branding/cadb-logo-dark.svg" alt=""></a>
       <p>A small C11 ADB client library. Built for direct device connections.</p>
       <nav class="footer-nav" aria-label="Footer navigation">
         <a href="https://github.com/weenas/cadb/blob/main/LICENSE">MIT License</a>
-        <a href="samples.html#authenticated-cli">Samples</a>
-        <a href="api.html#overview">API</a>
+        <a href="/samples#authenticated-cli">Samples</a>
+        <a href="/api#overview">API</a>
         <a href="https://github.com/weenas/cadb/issues">Issues</a>
         <a href="https://github.com/weenas/cadb">GitHub <span aria-hidden="true">↗</span></a>
       </nav>

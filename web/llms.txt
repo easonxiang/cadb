@@ -7,9 +7,9 @@ The project exposes a C ABI for native, mobile, desktop, and embedded applicatio
 ## Documentation
 
 - [Project overview](https://cadb.weenas.com/): Architecture, comparison, scope, and project boundaries.
-- [Quick Start](https://cadb.weenas.com/quick-start.html): Build cadb, connect to a device, integrate with CMake, and handle authentication and transport.
-- [API Reference](https://cadb.weenas.com/api.html): Public macros, types, errors, callbacks, network, ADB, SYNC, task, discovery, and optional pairing APIs.
-- [Samples](https://cadb.weenas.com/samples.html): Command line tool, official bindings, authenticated CLI sample, and language integration examples.
+- [Quick Start](https://cadb.weenas.com/quick-start): Build cadb, connect to a device, integrate with CMake, and handle authentication and transport.
+- [API Reference](https://cadb.weenas.com/api): Public macros, types, errors, callbacks, network, ADB, SYNC, task, discovery, and optional pairing APIs.
+- [Samples](https://cadb.weenas.com/samples): Command line tool, official bindings, authenticated CLI sample, and language integration examples.
 - [CLI](https://github.com/weenas/cadb/blob/main/docs/cli.md): `cadb` command line tool commands, global options, authentication, and exit codes.
 - [Integration guide](https://github.com/weenas/cadb/blob/main/docs/integration.md): CMake, pkg-config, SPM, Maven, prebuilt archives, and manual FFI consumption.
 - [Pairing](https://github.com/weenas/cadb/blob/main/docs/pairing.md): Optional cadb-pairing module and host backend responsibilities.

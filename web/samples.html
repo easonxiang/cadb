@@ -7,13 +7,13 @@
   <link rel="icon" href="branding/favicon.svg" type="image/svg+xml">
   <link rel="alternate icon" href="branding/favicon.ico" sizes="any">
   <meta name="description" content="Authenticated CLI and language integration samples for the cadb C11 ADB client library.">
-  <link rel="canonical" href="https://cadb.weenas.com/samples.html">
+  <link rel="canonical" href="https://cadb.weenas.com/samples">
   <link rel="describedby" href="https://cadb.weenas.com/llms.txt">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="cadb">
   <meta property="og:title" content="Samples — cadb">
   <meta property="og:description" content="Authenticated CLI and language integration samples for the cadb C11 ADB client library.">
-  <meta property="og:url" content="https://cadb.weenas.com/samples.html">
+  <meta property="og:url" content="https://cadb.weenas.com/samples">
   <meta property="og:image" content="https://cadb.weenas.com/branding/cadb-logo-dark-512.png">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="512">
@@ -30,18 +30,18 @@
 
   <header class="site-header">
     <div class="container header-inner">
-      <a class="brand" href="index.html" aria-label="cadb home">
+      <a class="brand" href="/" aria-label="cadb home">
         <img class="brand-logo" src="branding/cadb-logo-dark.svg" alt="">
         <span class="brand-name">cadb</span>
       </a>
       <nav class="main-nav" aria-label="Main navigation">
-        <a href="quick-start.html">Quick Start</a>
-        <a href="samples.html#authenticated-cli" aria-current="page">Samples</a>
-        <a href="api.html#overview">API</a>
-        <a href="index.html#architecture">Architecture</a>
-        <a href="index.html#comparison">Comparison</a>
-        <a href="index.html#scope">Scope</a>
-        <a href="index.html#ecosystem">Ecosystem</a>
+        <a href="/quick-start">Quick Start</a>
+        <a href="/samples#authenticated-cli" aria-current="page">Samples</a>
+        <a href="/api#overview">API</a>
+        <a href="/#architecture">Architecture</a>
+        <a href="/#comparison">Comparison</a>
+        <a href="/#scope">Scope</a>
+        <a href="/#ecosystem">Ecosystem</a>
         <a class="nav-github" href="https://github.com/weenas/cadb" target="_blank" rel="noreferrer">GitHub <span aria-hidden="true">↗</span></a>
       </nav>
     </div>
@@ -308,7 +308,7 @@ std::cout &lt;&lt; model.data() &lt;&lt; '\n';</code></pre>
 
           <h3 class="subheading">Native mobile integration</h3>
           <p>For Android, add cadb to the Gradle app's native CMake project and link the JNI library against <code>cadb::cadb</code>. For iOS, build device and simulator archives separately and combine them into an XCFramework. In both cases, run ADB networking off the UI thread.</p>
-          <p>The language examples all use an unauthenticated endpoint. For secured devices, implement <code>cadb_auth_provider_t</code> with platform key storage and supply a TLS-capable <code>cadb_net_ops_t</code> transport when needed. See the <a href="quick-start.html#authentication">Quick Start authentication guide</a> and <a href="quick-start.html#transport">transport and cancellation guide</a>.</p>
+          <p>The language examples all use an unauthenticated endpoint. For secured devices, implement <code>cadb_auth_provider_t</code> with platform key storage and supply a TLS-capable <code>cadb_net_ops_t</code> transport when needed. See the <a href="/quick-start#authentication">Quick Start authentication guide</a> and <a href="/quick-start#transport">transport and cancellation guide</a>.</p>
           <p>Browse the complete sample sources in <a href="https://github.com/weenas/cadb/tree/main/examples/languages" target="_blank" rel="noreferrer">examples/languages</a>; the sample behavior and platform caveats are summarized here; see the API reference for exact public contracts.</p>
         </section>
 
@@ -318,12 +318,12 @@ std::cout &lt;&lt; model.data() &lt;&lt; '\n';</code></pre>
 
   <footer class="site-footer">
     <div class="container footer-main">
-      <a class="brand footer-brand" href="index.html" aria-label="cadb home"><img class="brand-logo" src="branding/cadb-logo-dark.svg" alt=""></a>
+      <a class="brand footer-brand" href="/" aria-label="cadb home"><img class="brand-logo" src="branding/cadb-logo-dark.svg" alt=""></a>
       <p>A small C11 ADB client library. Built for direct device connections.</p>
       <nav class="footer-nav" aria-label="Footer navigation">
         <a href="https://github.com/weenas/cadb/blob/main/LICENSE">MIT License</a>
-        <a href="api.html#overview">API</a>
-        <a href="index.html">Home</a>
+        <a href="/api#overview">API</a>
+        <a href="/">Home</a>
         <a href="https://github.com/weenas/cadb/issues">Issues</a>
         <a href="https://github.com/weenas/cadb">GitHub <span aria-hidden="true">↗</span></a>
       </nav>
